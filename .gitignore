@@ -1,0 +1,12 @@
+# IDE / 编辑器
+.idea/
+.vscode/
+
+# 工具产物（本机生成，不属于项目源码）
+.screenshots/
+.tools/
+.dsh-write-test.txt
+
+# 系统
+.DS_Store
+Thumbs.db

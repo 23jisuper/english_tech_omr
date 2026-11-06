@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+*.tsbuildinfo
+.DS_Store
+release/
+runtime/
+build/

@@ -1,0 +1,17 @@
+services:
+  english-grading:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_TIMEOUT: ${AI_TIMEOUT:-120}
+    volumes:
+      - grading-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  grading-data:

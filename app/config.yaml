@@ -1,0 +1,178 @@
+# ============================================================
+# 英语智评 · 统一配置文件
+# ------------------------------------------------------------
+# 本文件是项目中所有可调参数的单一来源（配置中心）。
+# 除密钥外的任何阈值、上限、端口都在这里调整，代码中不再散落魔法数字。
+#
+# 密钥类配置（AI_API_KEY 等）仍放在 .env，不要提交到版本库；
+# .env 中的 AI_* / CORS_ORIGINS 会覆盖本文件中对应的默认值。
+# ============================================================
+
+# ---------- 应用通用 ----------
+app:
+  # 版本号（单一来源）：/api/health、界面、发布包文件名均引用此处
+  version: "1.0.0"
+  # 登录账号：password 留空 = 发布模式，首次启动在网页上初始化密码（加盐哈希存于 data/）
+  auth:
+    username: teacher_chen
+    password: "201217"
+  # 功能开关（菜单权限）：false 时前端隐藏对应入口，后端直接拒绝相关接口
+  features:
+    omr_lab: false          # OMR 试验台（答题卡调参用）；打包分发给使用者时建议改为 false
+    sheets_manage: true     # 答题卡管理（模板导入/标定/删除）；false 时隐藏菜单，批改页仍可选择已标定模板
+  # 允许访问后端的前端来源（可被 .env 的 CORS_ORIGINS 覆盖）
+  cors_origins:
+    - http://localhost:7100
+    - http://127.0.0.1:7100
+  # 识别置信度低于该值时进入人工复核
+  review_confidence: 0.85
+  upload:
+    # 允许的答题卡图片类型：MIME -> 扩展名
+    allowed_images:
+      image/jpeg: .jpg
+      image/png: .png
+      image/webp: .webp
+    max_file_mb: 15        # 单张答题卡图片上限
+    max_total_mb: 40       # 一次上传全部页面的总大小上限
+    max_pages: 6           # 一次最多上传的答题卡页数
+    max_answer_key_mb: 2   # 答案文件（DOCX/TXT）大小上限
+
+# ---------- AI 模型 ----------
+# 多模型注册表：每个模型一段，name 与 base_url 为非敏感信息写在此处；
+# 密钥不落地本文件，通过 api_key_env 指向 .env 中的变量名。
+# 添加新模型 = 复制一段，改 name / base_url / api_key_env，再到 .env 添加对应密钥。
+# 已配置（密钥存在）的模型会出现在“模型与设置”页面供陈老师切换。
+ai:
+  models:
+    - name: mimo-v2.6-pro          # 小米 MiMo
+      base_url: https://api.xiaomimimo.com/v1
+      api_key_env: MIMO_API_KEY
+      timeout: 120
+      temperature: 0               # 识别任务用确定性输出；可配 0–2
+      # max_tokens: 4096           # 可选，不设则按模型默认
+    # 示例：添加其他厂商模型时复制上面一段
+    # - name: glm-4v
+    #   base_url: https://open.bigmodel.cn/api/paas/v4
+    #   api_key_env: GLM_API_KEY
+    #   timeout: 120
+
+# ---------- 服务端口 ----------
+server:
+  host: 0.0.0.0
+  preferred_port: 8000     # 后端首选端口
+  fallback_port_start: 8100  # 首选端口被占用时的回退端口段起点
+  fallback_port_count: 20    # 回退端口段长度
+  health_check:
+    attempts: 150          # 等待后端就绪的最大轮询次数
+    interval_ms: 100       # 轮询间隔
+    timeout_ms: 1500       # 单次健康检查超时
+  # 注意：前端开发端口固定在 vite.config.ts 的 server.port（7100）
+
+# ---------- 打包发布 ----------
+# 运行 package.bat（或 python scripts/package_release.py）生成发布压缩包。
+# 打包永远排除 node_modules / data（学生数据）/ .env（密钥）等，
+# 这里只控制交付内容的多少：
+#   full = 面向开发者：含后端测试与 README
+#   lite = 面向使用者：仅运行所需文件，体积最小
+release:
+  mode: full              # full | lite
+  zip_name: 英语智评
+  # true = 随包附带便携 Python 运行时（先运行 build-runtime.bat 构建），
+  #        接收方免装 Python、免联网，解压双击 start.bat 即用；
+  # false = 接收方自行安装 Python 与依赖。
+  bundle_runtime: true
+
+# ---------- OMR 答题卡识别 ----------
+omr:
+  # 上传图片的硬性要求
+  image:
+    min_width: 500
+    min_height: 700
+
+  # 四角定位块检测（geometry.py）
+  anchors:
+    detect_max_width: 900    # 检测时图片缩放到的最大宽度，用于加速
+    thresholds: [55, 70, 85, 100, 115, 135, 160]  # 多阈值候选，适配不同深浅/空心定位块
+    expected_size_ratio: 0.043  # 定位块预期边长 = 页面短边 × 该值
+    size_tolerance: 0.65     # 尺寸偏差容差
+    min_box: 15              # 候选方块最小边长（像素）
+    max_width_ratio: 0.10    # 候选方块最大宽度（页面宽比例）
+    max_height_ratio: 0.08   # 候选方块最大高度（页面高比例）
+    aspect_min: 0.65         # 长宽比下限
+    aspect_max: 1.5          # 长宽比上限
+    aspect_tolerance: 0.5    # 长宽比评分容差
+    fill_min: 0.15           # 填充比例下限（允许空心块）
+    fill_max: 0.98
+    fill_ideal_min: 0.22     # 填充比例理想区间（得满分）
+    fill_ideal_max: 0.88
+    corner_x_ratio: 0.18     # 候选需落在页面左右 18% 区域
+    corner_y_ratio: 0.15     # 候选需落在页面上下 15% 区域
+    corner_dist_x: 0.16      # 角落距离评分归一化（横向）
+    corner_dist_y: 0.13      # 角落距离评分归一化（纵向）
+    early_stop_score: 0.72   # 四个象限候选均达到该分数即提前结束多阈值搜索
+    weights:                 # 候选综合评分权重（总和应为 1）
+      size: 0.38
+      aspect: 0.18
+      fill: 0.14
+      corner: 0.30
+
+  # 单应性对齐的置信度推算
+  alignment:
+    confidence_floor: 0.65   # 对齐置信度下限
+    skew_penalty: 0.35       # 横纵缩放比偏差惩罚系数
+
+  # 选项 ROI（features.py）
+  roi:
+    inner_ratio: 0.62        # 选项框收缩到中心 ROI 的比例（避开边框和印刷字母）
+    local_mean_radius_min: 7      # 局部背景均值窗口半径下限
+    local_mean_radius_max: 15     # 局部背景均值窗口半径上限
+    local_mean_radius_ratio: 0.012  # 半径 = 图片短边 × 该值（夹在上下限之间）
+
+  # 选项特征提取（features.py）
+  features:
+    adaptive_offset: 14      # 局部自适应暗像素阈值 = 局部均值 - 该值
+    dark_threshold: 112      # 绝对暗像素阈值
+    contrast_min: 8          # 对比度评分起点（背景均值 - ROI 均值）
+    contrast_range: 85       # 对比度评分满分的亮度差
+    background_expand_x: 0.65  # 背景采样外圈横向扩展（ROI 宽度倍数）
+    background_expand_y: 1.0   # 背景采样外圈纵向扩展（ROI 高度倍数）
+    background_percentile: 72  # 背景均值取外圈像素的高分位数，排除文字线条
+    weights:                 # 综合得分权重（总和应为 1）
+      fill_ratio: 0.62
+      dark_ratio: 0.28
+      contrast: 0.10
+    marked_score: 0.34       # 单项得分 >= 该值视为明显填涂
+    unmarked_score: 0.14     # 单项得分 <= 该值视为未填涂
+
+  # 逐题分类判定（classifier.py）
+  classify:
+    marked_threshold: 0.50   # 明显填涂阈值（动态阈值不低于该值）
+    possible_threshold: 0.16 # 可能填涂阈值
+    min_margin: 0.12         # 最高分与第二分的最小差距
+    relative_ratio: 0.65     # 动态阈值 = max(marked_threshold, 最高分 × 该值)
+    # 各状态的固定置信度
+    multiple_confidence: 0.28
+    ambiguous_close_confidence: 0.62
+    ambiguous_fallback_confidence: 0.52
+    ambiguous_multiple_confidence: 0.68
+    ambiguous_cap: 0.78
+    # 浅涂/部分填涂的存疑区间
+    weak_score: 0.22
+    weak_margin: 0.18
+    # answered 置信度公式：base + 强度 × strength_weight + 差距 × margin_weight
+    answered:
+      base: 0.66
+      strength_weight: 0.24
+      margin_weight: 0.22
+      cap: 0.99
+    # blank 置信度：选项分数越均匀（差距越小）越确信为空白
+    blank:
+      margin_window: 0.12    # 差距在该窗口内按均匀度加分
+      base: 0.82
+      separation_bonus: 0.14
+      high_best_threshold: 0.45  # 最高分过高（疑似浅涂）时扣分
+      high_best_penalty: 0.08
+      mid_best_threshold: 0.35
+      mid_best_penalty: 0.04
+      floor: 0.55
+      cap: 0.96
