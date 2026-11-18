@@ -1,8 +1,48 @@
+# ============================================================
+# 英语智评 · 仓库忽略规则
+# 说明：app/ 目录下另有 app/.gitignore 覆盖后端与 Web 端；
+#       本文件覆盖仓库根目录的小程序工程与通用规则。
+# ============================================================
+
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+build/
+release/
+runtime/
+*.exe
+*.zip
+*.tsbuildinfo
+
+# 运行时数据（学生答卷、数据库、上传图片）
+/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# 本地配置与密钥（.env.example 作为模板保留）
+.env
+.env.*
+!.env.example
+config.local.yaml
+
+# 日志
+*.log
+
+# 缓存与预览
+.pai/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+
 # IDE / 编辑器
 .idea/
 .vscode/
+.trae/
 
-# 工具产物（本机生成，不属于项目源码）
+# 工具产物与临时文件
 .screenshots/
 .tools/
 .dsh-write-test.txt

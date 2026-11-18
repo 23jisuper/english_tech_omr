@@ -115,7 +115,7 @@ export default function SubmissionReview({ submissions, focusId, onBack, onChang
             <button onClick={onBack} className="text-xs text-slate-400 hover:text-slate-600">{next ? '返回成绩列表' : '全部学生已发布，返回成绩列表'}</button>
           </div>
         </section>
-      })() : <>{noMarks && <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-700"><AlertTriangle size={14} />该记录为旧数据，未保存 OMR 标记坐标；重新上传批改后即可在答题卡上显示填涂标记。</div>}
+      })() : <>{noMarks && <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-700"><AlertTriangle size={14} />该记录未保存 OMR 填涂标记：可能是旧版本数据，也可能是上传图片定位失败（四角定位块需完整清晰入镜）。确认所用答题卡模板正确后重新上传批改即可显示填涂标记。</div>}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(300px,0.85fr)_minmax(520px,1.35fr)]">
         <div className="space-y-3">
           <SubmissionPages key={detail.id} imageUrls={detail.imageUrls?.length ? detail.imageUrls : [detail.imageUrl]} studentName={detail.studentName} activePage={selected?.detail?.pageIndex} activeKey={selectedIdLocal} renderOverlay={page => marksByPage.has(page) ? <SheetMarks answers={marksByPage.get(page)!} selectedId={selectedIdLocal} onSelect={select} /> : null} />

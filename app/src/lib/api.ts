@@ -119,11 +119,12 @@ export const api = {
   },
   testModel: (data: { baseUrl?: string; apiKey?: string; model?: string; timeout?: number }) =>
     request<ModelTestResult>('/ai/test', { method: 'POST', body: JSON.stringify(data) }),
-  testOmr: (file: File, questionNumbers: string, questionType: 'single' | 'multiple') => {
+  testOmr: (file: File, questionNumbers: string, questionType: 'single' | 'multiple', templateKey = 'english-standard-v1') => {
     const body = new FormData()
     body.append('file', file)
     body.append('question_numbers', questionNumbers)
     body.append('question_type', questionType)
+    body.append('template_key', templateKey)
     return request<OmrTestResult>('/omr/test', { method: 'POST', body })
   },
   review: (submissionId: string, answerId: string, data: { studentAnswer?: string; score?: number; reviewed?: boolean }) =>

@@ -1,8 +1,11 @@
-"""用 PyInstaller 把后端 + 前端 dist 打成单个可执行文件（不含任何源码）。
+"""用 PyInstaller 把后端 + 前端 dist + 默认配置打成单个可执行文件（不含任何源码）。
 
 产物：
-  build/exe/EnglishGrading.exe                       —— 双击即可运行（前端页面已内嵌）
-  release/英语智评-v<版本>-win64-日期.zip             —— exe + config.yaml + .env.example + 使用说明
+  build/exe/EnglishGrading.exe                       —— 双击即可运行（前端与默认配置已内嵌）
+  release/英语智评-v<版本>-win64-日期.zip             —— 仅 exe + 使用说明
+
+配置分层：exe 内嵌脱敏默认配置；高级用户可在 exe 同级创建 config.local.yaml 覆盖；
+旧版遗留的外置 config.yaml 仍优先生效（兼容升级）。密钥走网页「模型与设置」页存 data/。
 """
 import re
 import shutil
@@ -49,6 +52,19 @@ def ensure_pyinstaller() -> None:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "pyinstaller"])
 
 
+def embed_config() -> Path:
+    """生成脱敏后的内嵌配置（auth 段不含密码）。
+
+    文件必须命名为 config.yaml：--add-data 的目标目录保留源文件名，
+    exe 运行时 config.py 从解包目录（sys._MEIPASS）读取 config.yaml。
+    """
+    embed_dir = ROOT / "build" / "pyinstaller" / "embed"
+    embed_dir.mkdir(parents=True, exist_ok=True)
+    target = embed_dir / "config.yaml"
+    target.write_text(sanitize_config((ROOT / "config.yaml").read_text(encoding="utf-8")), encoding="utf-8")
+    return target
+
+
 def build_exe() -> Path:
     dist = ROOT / "dist"
     if not (dist / "index.html").exists():
@@ -76,6 +92,7 @@ def build_exe() -> Path:
         "--workpath", str(ROOT / "build" / "pyinstaller"),
         "--specpath", str(ROOT / "build" / "pyinstaller"),
         "--add-data", f"{dist};dist",
+        "--add-data", f"{embed_config()};.",
         "--paths", str(ROOT),
     ]
     for module in hidden:
@@ -101,10 +118,6 @@ def package(exe: Path, version: str) -> Path:
         shutil.rmtree(staging)
     staging.mkdir()
     shutil.copy2(exe, staging / exe.name)
-    (staging / "config.yaml").write_text(sanitize_config((ROOT / "config.yaml").read_text(encoding="utf-8")), encoding="utf-8")
-    env_example = ROOT / ".env.example"
-    if env_example.exists():
-        shutil.copy2(env_example, staging / ".env.example")
     (staging / "使用说明.txt").write_text(
         f"英语智评 · AI 答题卡批改系统 v{version}（独立版，无需安装环境）\n"
         "==================================================\n\n"
@@ -117,20 +130,30 @@ def package(exe: Path, version: str) -> Path:
         "  密码以加密形式保存在本机 data/ 文件夹，不会出现在任何配置文件里。\n\n"
         "三、模型配置\n"
         "  登录后进入「模型与设置」：填写接口地址（Base URL）、API Key、模型名，\n"
-        "  点\"测试连接\"验证通过后保存。也可以把密钥写进同目录 .env 文件。\n\n"
+        "  点\"测试连接\"验证通过后保存。密钥仅保存在本机 data/ 中。\n\n"
         "四、数据与隐私\n"
-        "  所有数据（试卷、成绩、答题卡图片）保存在本目录 data/ 文件夹，\n"
+        "  所有数据（试卷、成绩、答题卡图片）自动保存在本目录 data/ 文件夹，\n"
         "  备份只需复制该文件夹；请勿把含学生数据的 data/ 目录对外分发。\n\n"
         "五、升级版本\n"
-        "  用新版的 EnglishGrading.exe 覆盖旧文件即可；config.yaml 与 data/ 保留不动。\n\n"
+        "  用新版的 EnglishGrading.exe 覆盖旧文件即可，data/ 自动保留。\n\n"
         "六、局域网访问\n"
-        "  同事用自己电脑访问 http://<本机IP>:8000 即可（Windows 防火墙需放行 8000 端口）。\n",
+        "  同事用自己电脑或手机浏览器访问 http://<本机IP>:8000 即可\n"
+        "  （Windows 防火墙需放行 8000 端口；iPhone 相机建议设置为\"兼容性最佳\"）。\n\n"
+        "七、高级调参（可选）\n"
+        "  识别参数等默认配置已内嵌在 exe 中，一般无需修改。\n"
+        "  确有需要时，可在 exe 同级创建 config.local.yaml 覆盖个别配置项，重启生效。\n",
         encoding="utf-8",
     )
     zip_path = out_dir / f"英语智评-v{version}-win64-{date.today():%Y%m%d}.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for file in staging.iterdir():
+        for file in sorted(staging.iterdir()):
             zf.write(file, f"英语智评/{file.name}")
+    # 强制自查：发布包只允许 exe 与使用说明，杜绝学生数据/密钥/配置外泄。
+    names = {info.filename for info in zipfile.ZipFile(zip_path).infolist()}
+    expected = {f"英语智评/{exe.name}", "英语智评/使用说明.txt"}
+    if names != expected:
+        shutil.rmtree(staging)
+        sys.exit(f"打包自查失败：zip 内容异常 {sorted(names - expected)}，已中止。")
     shutil.rmtree(staging)
     return zip_path
 

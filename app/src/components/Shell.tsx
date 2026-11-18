@@ -27,7 +27,7 @@ export default function Shell({ children, view, onNavigate, health, backendError
   const navItems = navigation.filter(item => (item.id !== 'omr' || omrEnabled) && (item.id !== 'sheets' || sheetsEnabled))
   const currentLabel = [...navigation, { id: 'settings' as View, label: '模型与设置', icon: Settings }].find(item => item.id === view)?.label || ''
   return (
-    <div className="min-h-screen bg-[#faf6f0] text-slate-900">
+    <div className="app-bg min-h-screen text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[224px] flex-col border-r border-slate-200/60 bg-white lg:flex">
         <div className="flex h-[72px] items-center px-6"><Brand /></div>
         <nav className="mt-2 flex-1 space-y-1 px-3">
@@ -43,7 +43,7 @@ export default function Shell({ children, view, onNavigate, health, backendError
         </div>
       </aside>
       <div className="lg:pl-[224px]">
-        <header className="sticky top-0 z-20 flex h-[60px] items-center justify-between border-b border-slate-200/60 bg-[#faf6f0]/80 px-5 backdrop-blur-xl md:px-8">
+        <header className="app-bg-translucent sticky top-0 z-20 flex h-[60px] items-center justify-between border-b border-slate-200/60 px-5 backdrop-blur-xl md:px-8">
           <div className="lg:hidden"><Brand compact /></div>
           <p className="hidden text-sm font-semibold lg:block">{currentLabel}</p>
           <div className="flex items-center gap-3">

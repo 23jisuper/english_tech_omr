@@ -13,6 +13,7 @@ from .classifier import classify_question
 from .features import build_local_mean, extract_bubble_feature
 from .geometry import TemplateGeometry
 from .models import BubbleSpec, QuestionResult, QuestionSpec
+from .registry import BUILTIN_TEMPLATES
 from .template import QUESTIONS, TEMPLATE_NAME
 
 # 来自项目根目录 config.yaml。
@@ -61,15 +62,18 @@ def recognize_choice_sheet(
     questions: Iterable[Mapping[str, Any]],
     include_debug: bool = False,
     spec: Mapping[str, Any] | None = None,
+    template_key: str | None = None,
 ) -> dict:
     """识别一页固定模板答题卡。
 
     questions 只需要 number 和 type；没有传入时识别模板中的全部题目。
-    spec 为自定义模板的标定数据（见 sheets.save_calibration）；None 时使用内置标准模板。
+    spec 为自定义模板的标定数据（见 sheets.save_calibration）；
+    spec 为 None 时按 template_key 选择内置模板，缺省使用 english-standard-v1。
     """
     image, gray = _load_grayscale(content)
     if spec is None:
-        available, canonical_anchors, template_name = QUESTIONS, None, TEMPLATE_NAME
+        module = BUILTIN_TEMPLATES.get(template_key or "", None) or BUILTIN_TEMPLATES[TEMPLATE_NAME]
+        available, canonical_anchors, template_name = module.QUESTIONS, module.CANONICAL_ANCHORS, module.TEMPLATE_NAME
     else:
         canonical_anchors, available, template_name = parse_bubble_spec(spec)
     geometry = TemplateGeometry(image, canonical_anchors=canonical_anchors)

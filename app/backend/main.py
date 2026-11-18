@@ -20,6 +20,7 @@ from .answer_key import parse_answer_key
 from .config import get, require
 from .database import DB_PATH, UPLOAD_DIR, connect, get_setting, init_db, new_id, now_iso, save_settings
 from .omr.auto_detect import detect_sheet_layout
+from .omr.registry import BUILTIN_TEMPLATE_KEYS
 from .paths import RESOURCE_ROOT
 from .grading import clamp_essay_score, grade_objective
 from .omr_api import router as omr_router
@@ -67,13 +68,26 @@ def password_hash_matches(salt_and_hash: str, password: str) -> bool:
 
 
 def omr_lab_enabled() -> bool:
-    """OMR 试验台功能开关（config.yaml app.features.omr_lab，缺省开启）。"""
+    """OMR 试验台功能开关（config.yaml app.features.omr_lab，缺省开启）。
+
+    环境变量 APP_FEATURES=1 可强制开启全部功能开关（本机调试/自动化测试）。
+    """
+    if os.getenv("APP_FEATURES") == "1":
+        return True
     return bool(get("app", "features", "omr_lab", default=True))
 
 
 def sheets_manage_enabled() -> bool:
     """答题卡管理功能开关（config.yaml app.features.sheets_manage，缺省开启）。"""
+    if os.getenv("APP_FEATURES") == "1":
+        return True
     return bool(get("app", "features", "sheets_manage", default=True))
+
+
+def ui_theme() -> str:
+    """界面风格（config.yaml app.ui.theme）：warm 暖色插画风（默认）| minimal 简约风。"""
+    theme = str(get("app", "ui", "theme", default="warm") or "warm").strip().lower()
+    return theme if theme in {"warm", "minimal"} else "warm"
 
 
 @app.middleware("http")
@@ -243,7 +257,7 @@ def submission_detail(db, submission_id):
 @app.get("/api/health")
 def health():
     provider, configured = provider_config()
-    return {"status": "ok", "version": APP_VERSION, "aiProvider": provider, "aiConfigured": configured, "mode": "live", "features": {"omrLab": omr_lab_enabled(), "sheetsManage": sheets_manage_enabled()}}
+    return {"status": "ok", "version": APP_VERSION, "aiProvider": provider, "aiConfigured": configured, "mode": "live", "theme": ui_theme(), "features": {"omrLab": omr_lab_enabled(), "sheetsManage": sheets_manage_enabled()}}
 
 
 @app.post("/api/auth/login")
@@ -553,17 +567,19 @@ async def create_submission(
     with connect() as db:
         exam = exam_detail(db, exam_id)
         questions = db.execute("SELECT * FROM questions WHERE exam_id=? ORDER BY number", (exam_id,)).fetchall()
-    # 选择题强制本地 OMR：内置模板用硬编码坐标，自定义模板必须先完成可视化标定。
+    # 选择题强制本地 OMR：内置模板（注册表）用硬编码坐标，自定义模板必须先完成可视化标定。
     # 未标定的模板直接拒绝（不存在"全部交给 AI"的兜底路径）。
     sheet = sheets_module.get_sheet(sheet_id) if sheet_id else sheets_module.active_sheet()
     if sheet_id and sheet is None:
         raise HTTPException(400, "答题卡模板不存在，请在「答题卡管理」中确认")
     if sheet is None:
         raise HTTPException(400, "尚未设置答题卡模板，请先在「答题卡管理」中选择当前答题卡")
-    if sheet["templateKey"] == "english-standard-v1":
+    if sheet["templateKey"] in BUILTIN_TEMPLATE_KEYS:
         custom_spec = None
+        template_key = sheet["templateKey"]
     else:
         custom_spec = sheets_module.read_calibration(sheet["id"])
+        template_key = None
         if custom_spec is None:
             raise HTTPException(
                 400,
@@ -571,7 +587,7 @@ async def create_submission(
                 "请先在「答题卡管理」中完成该模板的坐标标定",
             )
     try:
-        results, mode = recognize(pages, questions, exam["rubric"], custom_spec=custom_spec)
+        results, mode = recognize(pages, questions, exam["rubric"], custom_spec=custom_spec, template_key=template_key)
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(502, str(exc)) from exc
     result_map = {}

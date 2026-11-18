@@ -15,7 +15,7 @@ export default function Mascot({ pose = 'idle', className = '' }: { pose?: Masco
   const cheering = pose === 'cheer'
   const holding = pose === 'work' || pose === 'wait'
   return (
-    <svg viewBox="0 0 120 120" role="img" aria-label="AI 批改助手小阅" className={`select-none ${className}`}>
+    <svg viewBox="0 0 120 120" role="img" aria-label="AI 批改助手小阅" className={`mascot-figure select-none ${className}`}>
       <g className={sleeping ? 'mascot-breathe' : cheering ? 'mascot-hop' : 'mascot-bob'}>
         {/* 耳羽 */}
         <path d="M41 52 L36 24 L53 47 Z" fill={BODY} stroke={INK} strokeWidth="2.5" strokeLinejoin="round" />

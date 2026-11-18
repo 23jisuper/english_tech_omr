@@ -6,6 +6,10 @@ import type { OmrQuestionResult, OmrTestResult } from '@/types'
 const MAX_FILE_SIZE = 15 * 1024 * 1024
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const DEFAULT_NUMBERS = '1-15,21-43,55-82'
+const TEMPLATE_OPTIONS = [
+  { key: 'english-standard-v1', label: '英语标准答题卡 v1', hint: '当前模板支持题号 1–15、21–43、55–82。' },
+  { key: 'english-standard-v2', label: '英语期中答题卡 v2（八年级）', hint: '当前模板支持题号 1–15、21–43、55–82；1–15 为三选项，73–82 为七选项。' },
+]
 
 const statusMeta: Record<OmrQuestionResult['status'], { label: string; className: string }> = {
   answered: { label: '已作答', className: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
@@ -60,6 +64,7 @@ function ResultRow({ result }: { result: OmrQuestionResult }) {
 
 export default function OmrLab() {
   const [file, setFile] = useState<File | null>(null)
+  const [templateKey, setTemplateKey] = useState(TEMPLATE_OPTIONS[0].key)
   const [questionNumbers, setQuestionNumbers] = useState(DEFAULT_NUMBERS)
   const [questionType, setQuestionType] = useState<'single' | 'multiple'>('single')
   const [result, setResult] = useState<OmrTestResult | null>(null)
@@ -82,7 +87,7 @@ export default function OmrLab() {
     setLoading(true)
     setError('')
     try {
-      setResult(await api.testOmr(file, questionNumbers, questionType))
+      setResult(await api.testOmr(file, questionNumbers, questionType, templateKey))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '识别失败')
     } finally {
@@ -109,6 +114,7 @@ export default function OmrLab() {
           )}
 
           <div className="mt-5 grid gap-4">
+            <label className="block"><span className="mb-2 block text-xs font-medium text-slate-600">答题卡模板</span><select value={templateKey} onChange={event => { setTemplateKey(event.target.value); setResult(null) }} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100">{TEMPLATE_OPTIONS.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
             <label className="block"><span className="mb-2 block text-xs font-medium text-slate-600">题号范围</span><input value={questionNumbers} onChange={event => setQuestionNumbers(event.target.value)} placeholder={DEFAULT_NUMBERS} className="h-11 w-full rounded-xl border border-slate-200 px-3 font-mono text-sm outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100" /></label>
             <label className="block"><span className="mb-2 block text-xs font-medium text-slate-600">题型</span><select value={questionType} onChange={event => setQuestionType(event.target.value as 'single' | 'multiple')} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-100"><option value="single">单选题</option><option value="multiple">多选题</option></select></label>
           </div>
@@ -117,7 +123,7 @@ export default function OmrLab() {
           <button disabled={loading || !file} onClick={submit} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40">
             {loading ? <><Loader2 size={18} className="animate-spin" />正在定位和识别填涂…</> : <>开始 OMR 识别<ArrowRight size={17} /></>}
           </button>
-          <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-[10px] leading-5 text-slate-500"><FileImage size={14} className="mb-1" />当前模板支持题号 1–15、21–43、55–82。空答、多涂、浅涂和定位异常会进入存疑，不会强行猜测。</div>
+          <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-[10px] leading-5 text-slate-500"><FileImage size={14} className="mb-1" />{TEMPLATE_OPTIONS.find(option => option.key === templateKey)?.hint}空答、多涂、浅涂和定位异常会进入存疑，不会强行猜测。</div>
         </section>
 
         <section className="min-w-0">

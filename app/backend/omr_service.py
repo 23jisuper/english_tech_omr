@@ -30,9 +30,10 @@ def _normalize_questions(questions: Iterable[Mapping[str, Any]]) -> list[dict[st
 
 
 def recognize_page(content: bytes, questions: list[dict[str, Any]], page_index: int = 0,
-                   spec: Mapping[str, Any] | None = None) -> dict[int, dict[str, Any]]:
+                   spec: Mapping[str, Any] | None = None,
+                   template_key: str | None = None) -> dict[int, dict[str, Any]]:
     """识别单页，返回 {题号: 批改流程结果结构}。模板不支持的题号跳过。"""
-    payload = recognize_choice_sheet(content, questions, spec=spec)
+    payload = recognize_choice_sheet(content, questions, spec=spec, template_key=template_key)
     alignment = payload.get("alignment") or {}
     results: dict[int, dict[str, Any]] = {}
     for item in payload["results"]:
@@ -60,16 +61,17 @@ def recognize_page(content: bytes, questions: list[dict[str, Any]], page_index: 
 
 
 def recognize_standard_choices(pages: list[tuple[bytes, str]], questions: Iterable[Mapping[str, Any]],
-                               spec: Mapping[str, Any] | None = None) -> dict[int, dict[str, Any]]:
+                               spec: Mapping[str, Any] | None = None,
+                               template_key: str | None = None) -> dict[int, dict[str, Any]]:
     """逐页识别并按 (有答案, 置信度) 合并；定位失败的页面跳过交后续 AI 兜底。
 
-    spec 为自定义模板的标定数据；None 时使用内置标准模板坐标。
+    spec 为自定义模板的标定数据；spec 与 template_key 均为 None 时使用内置 v1 模板坐标。
     """
     normalized = _normalize_questions(questions)
     merged: dict[int, dict[str, Any]] = {}
     for page_index, (content, _mime_type) in enumerate(pages):
         try:
-            page_results = recognize_page(content, normalized, page_index, spec=spec)
+            page_results = recognize_page(content, normalized, page_index, spec=spec, template_key=template_key)
         except (OSError, ValueError, np.linalg.LinAlgError):
             continue
         for number, result in page_results.items():

@@ -93,6 +93,7 @@ export interface Health {
   aiProvider: string
   aiConfigured: boolean
   mode: 'live'
+  theme?: 'warm' | 'minimal'
   features?: { omrLab: boolean; sheetsManage: boolean }
 }
 

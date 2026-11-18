@@ -1,0 +1,20 @@
+@use '@/styles/variables.scss' as *;
+
+.tag {
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-xs;
+  font-size: $font-size-xs;
+  line-height: $line-height-normal;
+  white-space: nowrap;
+}
+
+.reviewing {
+  color: $color-warning;
+  background: rgba(255, 125, 0, 0.1);
+}
+
+.completed {
+  color: $color-success;
+  background: rgba(0, 180, 42, 0.1);
+}

@@ -84,6 +84,13 @@ def init_db():
                  json.dumps({"ok": True, "builtin": True, "pages": [], "issues": []}, ensure_ascii=False),
                  1, 1, now_iso()),
             )
+        # 内置模板 v2 幂等预置（老库升级也能看到），不改变当前激活模板。
+        db.execute(
+            "INSERT OR IGNORE INTO sheets VALUES (?,?,?,?,?,?,?,?,?,NULL)",
+            ("builtin-standard-v2", "英语期中答题卡 v2", "english-standard-v2", "", 1,
+             json.dumps({"ok": True, "builtin": True, "pages": [], "issues": []}, ensure_ascii=False),
+             1, 0, now_iso()),
+        )
         if db.execute("SELECT COUNT(*) FROM exams").fetchone()[0] == 0:
             seed_demo(db)
         db.execute("""

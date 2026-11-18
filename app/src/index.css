@@ -24,6 +24,25 @@
     --input: 214 20% 90%;
     --ring: 215 20% 65%;
     --radius: 0.75rem;
+    /* 风格层（config.yaml app.ui.theme 切换 warm / minimal） */
+    --app-bg: #faf6f0;
+    --brand: #b2556e;
+    --decor-gradient: linear-gradient(135deg, #fbe4ec 0%, #f3ecfa 50%, #e3f4ec 100%);
+  }
+  /* 简约风格：纯白背景、中性配色、更小的圆角、无渐变装饰 */
+  :root[data-theme='minimal'] {
+    --background: 0 0% 100%;
+    --card: 0 0% 100%;
+    --popover: 0 0% 100%;
+    --secondary: 220 14% 97%;
+    --muted: 220 14% 97%;
+    --accent: 220 14% 97%;
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --radius: 0.5rem;
+    --app-bg: #ffffff;
+    --brand: #0f172a;
+    --decor-gradient: none;
   }
   * { @apply border-border; }
   html { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", system-ui, sans-serif; }
@@ -67,3 +86,56 @@
   .mascot-bob, .mascot-breathe, .mascot-tap, .mascot-hop, .mascot-z, .mascot-sparkle, .mascot-eyes { animation: none; }
   .animate-rise { animation: none; }
 }
+
+/* ── 风格装饰层：由 config.yaml app.ui.theme 切换（warm / minimal） ── */
+.app-bg { background-color: var(--app-bg); }
+
+.app-bg-translucent { background-color: var(--app-bg); }
+
+@supports (background: color-mix(in srgb, white 80%, transparent)) {
+  .app-bg-translucent { background-color: color-mix(in srgb, var(--app-bg) 80%, transparent); }
+}
+
+.brand-bg { background-color: var(--brand); }
+
+.brand-text { color: var(--brand); }
+
+.decor-gradient { background-image: var(--decor-gradient); }
+
+/* 简约风格：渐变卡片降级为纯白 + 细边框，隐藏光斑，去掉阴影与动效 */
+:root[data-theme='minimal'] .decor-gradient {
+  background-image: none;
+  background-color: #ffffff;
+  box-shadow: inset 0 0 0 1px hsl(var(--border));
+}
+
+:root[data-theme='minimal'] .decor-ornament { display: none; }
+
+:root[data-theme='minimal'] .shadow-sm,
+:root[data-theme='minimal'] .shadow,
+:root[data-theme='minimal'] .shadow-md,
+:root[data-theme='minimal'] .shadow-lg,
+:root[data-theme='minimal'] .shadow-xl { box-shadow: none; }
+
+:root[data-theme='minimal'] .mascot-bob,
+:root[data-theme='minimal'] .mascot-breathe,
+:root[data-theme='minimal'] .mascot-eyes,
+:root[data-theme='minimal'] .mascot-tap,
+:root[data-theme='minimal'] .mascot-hop,
+:root[data-theme='minimal'] .mascot-z,
+:root[data-theme='minimal'] .mascot-sparkle,
+:root[data-theme='minimal'] .animate-rise { animation: none; }
+
+/* 极简：隐藏吉祥物「小阅」与登录页装饰面板，收窄大圆角 */
+:root[data-theme='minimal'] .mascot-figure { display: none; }
+
+:root[data-theme='minimal'] .login-hero { display: none; }
+
+:root[data-theme='minimal'] .login-card {
+  max-width: 420px;
+  box-shadow: none;
+}
+
+:root[data-theme='minimal'] .rounded-3xl { border-radius: 0.75rem; }
+
+:root[data-theme='minimal'] .hover\:shadow-xl:hover { box-shadow: none; }

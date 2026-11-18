@@ -1,0 +1,122 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding-bottom: $spacing-xl;
+  background: $color-bg-page;
+}
+
+.filterBar {
+  padding: $spacing-md $page-padding 0;
+}
+
+.filterScroll {
+  width: 100%;
+}
+
+.filterRow {
+  @include scroll-x-container;
+}
+
+.chip {
+  @include scroll-x-item(200rpx);
+  box-sizing: border-box;
+  height: $button-height-sm;
+  line-height: $button-height-sm;
+  text-align: center;
+  background: $color-bg-card;
+  border-radius: $radius-button;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  margin-right: $spacing-sm;
+  padding: 0 $spacing-md;
+  border: 2rpx solid $color-border;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all $transition-base;
+}
+
+.chipActive {
+  background: rgba(22, 93, 255, 0.08);
+  border-color: $color-primary;
+  color: $color-primary;
+  font-weight: $font-weight-medium;
+}
+
+.list {
+  padding: $spacing-md $page-padding 0;
+}
+
+.recordCard {
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
+
+.recordTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.recordStudent {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.recordMeta {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-sm;
+}
+
+.recordExam {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.recordScoreWrap {
+  margin-left: $spacing-md;
+  flex-shrink: 0;
+}
+
+.recordScore {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-bold;
+  color: $color-primary;
+}
+
+.recordTotal {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.recordBottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: $spacing-sm;
+}
+
+.recordTime {
+  font-size: $font-size-xs;
+  color: $color-text-disabled;
+}
+
+.reviewBadge {
+  font-size: $font-size-xs;
+  color: $color-warning;
+}

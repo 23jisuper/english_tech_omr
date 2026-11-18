@@ -54,7 +54,7 @@ def main() -> None:
     print("=" * 46)
     print("  英语智评 · AI 答题卡批改系统")
     print(f"  地址：http://localhost:{port}")
-    print("  登录账号见 config.yaml（app.auth 段）")
+    print("  首次打开页面请设置登录密码（保存在本目录 data/）")
     print("  停止服务：在本窗口按 Ctrl+C 或直接关闭本窗口")
     print("=" * 46 + "\n")
 

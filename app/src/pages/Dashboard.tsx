@@ -39,16 +39,16 @@ export default function Dashboard({ account, health, onNavigate }: { account: st
 
   return <div className="space-y-5 pb-16 lg:pb-0">
     {/* Hero：马卡龙淡彩主视觉 */}
-    <section className="animate-rise relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#fbe4ec] via-[#f3ecfa] to-[#e3f4ec] p-7 text-slate-900 md:p-9">
-      <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-white/70 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-32 right-36 h-72 w-72 rounded-full bg-[#c2657f]/15 blur-3xl" />
-      <div className="pointer-events-none absolute inset-0 opacity-[0.05]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, #b2556e 1px, transparent 0)', backgroundSize: '24px 24px' }} />
+    <section className="animate-rise decor-gradient relative overflow-hidden rounded-3xl p-7 text-slate-900 md:p-9">
+      <div className="decor-ornament pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-white/70 blur-3xl" />
+      <div className="decor-ornament pointer-events-none absolute -bottom-32 right-36 h-72 w-72 rounded-full bg-[#c2657f]/15 blur-3xl" />
+      <div className="decor-ornament pointer-events-none absolute inset-0 opacity-[0.05]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, #b2556e 1px, transparent 0)', backgroundSize: '24px 24px' }} />
       <div className="relative">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#b2556e]/20 bg-white/70 px-3 py-1.5 text-[11px] font-medium text-[#b2556e] backdrop-blur"><Sparkles size={13} />AI 智能批改工作台</span>
+        <span className="brand-text inline-flex items-center gap-1.5 rounded-full border border-[#b2556e]/20 bg-white/70 px-3 py-1.5 text-[11px] font-medium backdrop-blur"><Sparkles size={13} />AI 智能批改工作台</span>
         <h1 className="mt-4 text-3xl font-semibold tracking-tight md:text-4xl">{greeting}，{account}</h1>
         <p className="mt-2 text-sm text-slate-500">{today} · 选择题本地 OMR，填空与作文 AI 一次完成</p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <button onClick={() => onNavigate('upload')} className="flex items-center gap-2 rounded-full bg-[#b2556e] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#c2657f]">
+          <button onClick={() => onNavigate('upload')} className="brand-bg flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90">
             上传答题卡<ArrowUpRight size={16} />
           </button>
           <button onClick={() => onNavigate('results')} className="flex items-center gap-2 rounded-full border border-slate-900/15 bg-white/60 px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-white">
@@ -64,14 +64,14 @@ export default function Dashboard({ account, health, onNavigate }: { account: st
 
     {/* 主入口 + 小阅小课堂 */}
     <section className="grid gap-4 xl:grid-cols-3">
-      <button onClick={() => onNavigate('upload')} className="group animate-rise relative flex items-center gap-6 overflow-hidden rounded-3xl bg-gradient-to-br from-[#fce9ee] via-[#f4ecfa] to-[#e6f4ed] p-7 text-left ring-1 ring-[#b2556e]/15 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-[#b2556e]/15 xl:col-span-2" style={{ animationDelay: '70ms' }}>
-        <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/60 blur-2xl" />
+      <button onClick={() => onNavigate('upload')} className="group animate-rise decor-gradient relative flex items-center gap-6 overflow-hidden rounded-3xl p-7 text-left ring-1 ring-[#b2556e]/15 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-[#b2556e]/15 xl:col-span-2" style={{ animationDelay: '70ms' }}>
+        <div className="decor-ornament pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/60 blur-2xl" />
         <Mascot pose="work" className="relative hidden h-32 shrink-0 sm:block" />
         <span className="relative min-w-0">
-          <span className="text-[11px] font-semibold tracking-wider text-[#b2556e]">开始批改</span>
+          <span className="brand-text text-[11px] font-semibold tracking-wider">开始批改</span>
           <span className="mt-1 block text-xl font-semibold text-slate-900">上传答题卡</span>
           <span className="mt-2 block text-xs leading-5 text-slate-500">选择题本地 OMR，填空与作文 AI 一次评分<br />支持整班文件夹批量上传，小阅帮你盯进度</span>
-          <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#b2556e] px-4 py-2 text-xs font-semibold text-white transition group-hover:bg-[#c2657f]">立即上传<ArrowUpRight size={14} /></span>
+          <span className="brand-bg mt-4 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white transition group-hover:opacity-90">立即上传<ArrowUpRight size={14} /></span>
         </span>
       </button>
       <div className="animate-rise flex flex-col rounded-3xl bg-white p-6 ring-1 ring-slate-900/[0.04]" style={{ animationDelay: '140ms' }}>

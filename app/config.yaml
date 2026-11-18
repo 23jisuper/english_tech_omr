@@ -14,18 +14,23 @@ app:
   version: "1.0.0"
   # 登录账号：password 留空 = 发布模式，首次启动在网页上初始化密码（加盐哈希存于 data/）
   auth:
-    username: teacher_chen
+    username: test
     password: "201217"
   # 功能开关（菜单权限）：false 时前端隐藏对应入口，后端直接拒绝相关接口
   features:
-    omr_lab: false          # OMR 试验台（答题卡调参用）；打包分发给使用者时建议改为 false
-    sheets_manage: true     # 答题卡管理（模板导入/标定/删除）；false 时隐藏菜单，批改页仍可选择已标定模板
+    omr_lab: true          # OMR 试验台（答题卡调参用）；打包分发给使用者时建议改为 false
+    sheets_manage: false     # 答题卡管理（模板导入/标定/删除）；false 时隐藏菜单，批改页仍可选择已标定模板
+  # 界面风格：warm = 暖色插画风格（马卡龙渐变、小阅吉祥物动效、圆角阴影）
+  #           minimal = 极简风格（纯白背景、中性配色、去渐变/去阴影/去动效、隐藏吉祥物）
+  # 前端通过 /api/health 读取，修改后重启后端并刷新页面生效。
+  ui:
+    theme: minimal          # warm | minimal
   # 允许访问后端的前端来源（可被 .env 的 CORS_ORIGINS 覆盖）
   cors_origins:
     - http://localhost:7100
     - http://127.0.0.1:7100
   # 识别置信度低于该值时进入人工复核
-  review_confidence: 0.85
+  review_confidence: 0.80
   upload:
     # 允许的答题卡图片类型：MIME -> 扩展名
     allowed_images:
@@ -102,7 +107,7 @@ omr:
     aspect_max: 1.5          # 长宽比上限
     aspect_tolerance: 0.5    # 长宽比评分容差
     fill_min: 0.15           # 填充比例下限（允许空心块）
-    fill_max: 0.98
+    fill_max: 1.0            # 纯黑实心方块 fill=1.0 是合法定位块（重采样后常见）
     fill_ideal_min: 0.22     # 填充比例理想区间（得满分）
     fill_ideal_max: 0.88
     corner_x_ratio: 0.18     # 候选需落在页面左右 18% 区域
@@ -146,7 +151,7 @@ omr:
 
   # 逐题分类判定（classifier.py）
   classify:
-    marked_threshold: 0.50   # 明显填涂阈值（动态阈值不低于该值）
+    marked_threshold: 0.30   # 明显填涂阈值（动态阈值不低于该值）
     possible_threshold: 0.16 # 可能填涂阈值
     min_margin: 0.12         # 最高分与第二分的最小差距
     relative_ratio: 0.65     # 动态阈值 = max(marked_threshold, 最高分 × 该值)

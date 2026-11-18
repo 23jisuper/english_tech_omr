@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 
 # 存量用例默认在免登录模式下运行；AuthApiTest 单独验证登录鉴权流程。
 os.environ.setdefault("APP_AUTH", "0")
+# 功能开关（omr_lab / sheets_manage）跟随本地 config.yaml，测试统一强制开启。
+os.environ.setdefault("APP_FEATURES", "1")
 
 from backend import ai_service, database, main, sheets
 from backend.grading import clamp_essay_score, grade_objective
@@ -128,7 +130,10 @@ class ApiWorkflowTest(unittest.TestCase):
         buffer = BytesIO()
         PILImage.new("RGB", (600, 800), "white").save(buffer, "PNG")
         listing = self.client.get("/api/sheets").json()
-        self.assertEqual([sheet["id"] for sheet in listing if sheet["isBuiltin"]], ["builtin-standard-v1"])
+        self.assertEqual(
+            sorted(sheet["id"] for sheet in listing if sheet["isBuiltin"]),
+            ["builtin-standard-v1", "builtin-standard-v2"],
+        )
         created = self.client.post(
             "/api/sheets/import",
             data={"name": "测试答题卡"},

@@ -15,6 +15,7 @@ import type { ExamSummary, Health, Stats, Submission, SubmissionSummary, View } 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(() => !!currentSession().token)
   const [account, setAccount] = useState(() => currentSession().username)
+  const [theme, setTheme] = useState<'warm' | 'minimal'>('warm')
   const [view, setView] = useState<View>('dashboard')
   const [health, setHealth] = useState<Health | null>(null)
   const [, setStats] = useState<Stats | null>(null)
@@ -23,6 +24,20 @@ export default function App() {
   const [selectedSubmission, setSelectedSubmission] = useState('')
   const [loading, setLoading] = useState(authenticated)
   const [backendError, setBackendError] = useState(false)
+
+  // 界面风格来自 config.yaml app.ui.theme（经 /api/health 下发）
+  useEffect(() => {
+    if (authenticated) return
+    api.health().then(data => setTheme(data.theme === 'minimal' ? 'minimal' : 'warm')).catch(() => {})
+  }, [authenticated])
+
+  useEffect(() => {
+    if (health?.theme) setTheme(health.theme === 'minimal' ? 'minimal' : 'warm')
+  }, [health?.theme])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
 
   const refresh = useCallback(async () => {
     try {

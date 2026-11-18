@@ -344,7 +344,7 @@ def _recognize_with_ai(config, pages, questions, rubric):
     return accepted
 
 
-def recognize(pages, questions, rubric, custom_spec=None):
+def recognize(pages, questions, rubric, custom_spec=None, template_key=None):
     config = resolve_config()
     if not pages:
         raise ValueError("至少需要一张答题卡页面图片")
@@ -354,7 +354,7 @@ def recognize(pages, questions, rubric, custom_spec=None):
     # 未标定的模板在上游已被拒绝，这里不存在"选择题交给 AI"的兜底路径。
     choices = [q for q in questions if q["type"] in {"single", "multiple"}]
     writing = [q for q in questions if q["type"] not in {"single", "multiple"}]
-    result_map = recognize_standard_choices(pages, choices, spec=custom_spec)
+    result_map = recognize_standard_choices(pages, choices, spec=custom_spec, template_key=template_key)
     if writing:
         for result in _recognize_with_ai(config, pages, writing, rubric):
             result_map[int(result["number"])] = result

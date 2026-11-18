@@ -1,0 +1,190 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding-bottom: $spacing-xl;
+  background: $color-bg-page;
+}
+
+.header {
+  padding: $spacing-lg $page-padding $spacing-xl;
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+  color: $color-text-white;
+  border-radius: 0 0 $radius-xl $radius-xl;
+}
+
+.headerGreeting {
+  font-size: $font-size-xxl;
+  font-weight: $font-weight-semibold;
+}
+
+.headerSub {
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  opacity: 0.85;
+}
+
+.statsGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-md;
+  padding: 0 $page-padding;
+  margin-top: -$spacing-xl;
+}
+
+.statCard {
+  width: calc(50% - #{$spacing-md} / 2);
+  box-sizing: border-box;
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+  padding: $spacing-lg $spacing-md;
+}
+
+.statValue {
+  font-size: $font-size-xxl;
+  font-weight: $font-weight-bold;
+  color: $color-primary;
+}
+
+.statUnit {
+  font-size: $font-size-sm;
+  font-weight: $font-weight-normal;
+  color: $color-text-tertiary;
+  margin-left: $spacing-xs;
+}
+
+.statLabel {
+  display: block;
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.sectionTitle {
+  display: block;
+  padding: $spacing-lg $page-padding $spacing-md;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.quickGrid {
+  display: flex;
+  gap: $spacing-md;
+  padding: 0 $page-padding;
+}
+
+.quickItem {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+  padding: $spacing-lg 0;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.97);
+  }
+}
+
+.quickIcon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: $radius-md;
+  @include flex-center;
+  margin-bottom: $spacing-sm;
+}
+
+.quickIconText {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-white;
+}
+
+.quickIconPrimary {
+  background: linear-gradient(135deg, $color-primary 0%, $color-primary-light 100%);
+}
+
+.quickIconWarning {
+  background: linear-gradient(135deg, $color-warning 0%, #ffa940 100%);
+}
+
+.quickIconSuccess {
+  background: linear-gradient(135deg, $color-success 0%, #4ade80 100%);
+}
+
+.quickIconInfo {
+  background: linear-gradient(135deg, #8b5cf6 0%, #b28aff 100%);
+}
+
+.quickLabel {
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+}
+
+.recordCard {
+  margin: 0 $page-padding $spacing-md;
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+  padding: $spacing-lg;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
+
+.recordTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.recordStudent {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.recordMeta {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-sm;
+}
+
+.recordExam {
+  flex: 1;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.recordScoreWrap {
+  margin-left: $spacing-md;
+  flex-shrink: 0;
+}
+
+.recordScore {
+  font-size: $font-size-xl;
+  font-weight: $font-weight-bold;
+  color: $color-primary;
+}
+
+.recordTotal {
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.recordTime {
+  margin-top: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-disabled;
+}
