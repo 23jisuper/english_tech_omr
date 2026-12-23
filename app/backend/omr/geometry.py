@@ -8,9 +8,7 @@ from PIL import Image
 
 from ..config import require
 from .models import AlignmentResult
-from .template import CANONICAL_ANCHORS, TEMPLATE_HEIGHT, TEMPLATE_WIDTH
 
-# 所有阈值来自项目根目录 config.yaml 的 omr.anchors / omr.alignment / omr.roi 段。
 DETECT_MAX_WIDTH = require("omr", "anchors", "detect_max_width")
 ANCHOR_THRESHOLDS = tuple(require("omr", "anchors", "thresholds"))
 EXPECTED_SIZE_RATIO = require("omr", "anchors", "expected_size_ratio")
@@ -37,6 +35,14 @@ WEIGHT_CORNER = require("omr", "anchors", "weights", "corner")
 ALIGN_CONFIDENCE_FLOOR = require("omr", "alignment", "confidence_floor")
 ALIGN_SKEW_PENALTY = require("omr", "alignment", "skew_penalty")
 INNER_RATIO = require("omr", "roi", "inner_ratio")
+
+# 逐级放宽角区与长宽比，兼容非正方形、不贴角的定位块
+ANCHOR_SEARCH_PASSES = (
+    (0.10, 0.10, ASPECT_MIN, ASPECT_MAX),
+    (CORNER_X_RATIO, CORNER_Y_RATIO, ASPECT_MIN, ASPECT_MAX),
+    (CORNER_X_RATIO, CORNER_Y_RATIO, 0.25, 4.0),
+    (0.20, 0.20, 0.20, 5.0),
+)
 
 
 def _components(mask: np.ndarray) -> list[tuple[int, int, int, int, int]]:
@@ -71,50 +77,58 @@ def _find_anchors(gray: Image.Image) -> tuple[tuple[float, float], ...]:
     height, width = detection.height, detection.width
     pixels = np.asarray(detection)
     expected_size = min(width, height) * EXPECTED_SIZE_RATIO
-    best_by_quadrant: dict[tuple[int, int], tuple[float, float, float]] = {}
+    for corner_x_ratio, corner_y_ratio, aspect_min, aspect_max in ANCHOR_SEARCH_PASSES:
+        best_by_quadrant: dict[tuple[int, int], tuple[float, float, float]] = {}
+        aspect_mid = (aspect_min + aspect_max) / 2
+        aspect_half = max((aspect_max - aspect_min) / 2, 1e-6)
 
-    # 手机拍摄的定位块可能是空心、浅黑或被灰色背景粘连。固定单一阈值容易失效，
-    # 因此尝试多个阈值，并按尺寸、长宽比、填充比例和角落距离综合评分。
-    for threshold in ANCHOR_THRESHOLDS:
-        for x1, y1, x2, y2, area in _components(pixels < threshold):
-            box_w, box_h = x2 - x1 + 1, y2 - y1 + 1
-            if not (MIN_BOX <= box_w <= width * MAX_WIDTH_RATIO and MIN_BOX <= box_h <= height * MAX_HEIGHT_RATIO):
-                continue
-            aspect = box_w / box_h
-            if not ASPECT_MIN <= aspect <= ASPECT_MAX:
-                continue
-            fill = area / (box_w * box_h)
-            if not FILL_MIN <= fill <= FILL_MAX:
-                continue
-            x, y = (x1 + x2) / 2, (y1 + y2) / 2
-            if not ((x < width * CORNER_X_RATIO or x > width * (1 - CORNER_X_RATIO)) and (y < height * CORNER_Y_RATIO or y > height * (1 - CORNER_Y_RATIO))):
-                continue
+        # 多阈值取并集，按尺寸/长宽比/填充/角距综合评分
+        for threshold in ANCHOR_THRESHOLDS:
+            for x1, y1, x2, y2, area in _components(pixels < threshold):
+                box_w, box_h = x2 - x1 + 1, y2 - y1 + 1
+                if not (MIN_BOX <= box_w <= width * MAX_WIDTH_RATIO and MIN_BOX <= box_h <= height * MAX_HEIGHT_RATIO):
+                    continue
+                aspect = box_w / box_h
+                if not aspect_min <= aspect <= aspect_max:
+                    continue
+                fill = area / (box_w * box_h)
+                if not FILL_MIN <= fill <= FILL_MAX:
+                    continue
+                x, y = (x1 + x2) / 2, (y1 + y2) / 2
+                if not (
+                    (x < width * corner_x_ratio or x > width * (1 - corner_x_ratio))
+                    and (y < height * corner_y_ratio or y > height * (1 - corner_y_ratio))
+                ):
+                    continue
 
-            quadrant = (int(x > width / 2), int(y > height / 2))
-            corner_x = width if quadrant[0] else 0
-            corner_y = height if quadrant[1] else 0
-            size = (box_w * box_h) ** 0.5
-            size_score = max(0.0, 1.0 - abs(size - expected_size) / (expected_size * SIZE_TOLERANCE))
-            aspect_score = max(0.0, 1.0 - abs(aspect - 1.0) / ASPECT_TOLERANCE)
-            fill_score = 1.0 if FILL_IDEAL_MIN <= fill <= FILL_IDEAL_MAX else 0.65
-            corner_distance = ((x - corner_x) / (width * CORNER_DIST_X)) ** 2 + ((y - corner_y) / (height * CORNER_DIST_Y)) ** 2
-            corner_score = max(0.0, 1.0 - corner_distance ** 0.5)
-            score = size_score * WEIGHT_SIZE + aspect_score * WEIGHT_ASPECT + fill_score * WEIGHT_FILL + corner_score * WEIGHT_CORNER
-            previous = best_by_quadrant.get(quadrant)
-            if previous is None or score > previous[0]:
-                best_by_quadrant[quadrant] = (score, x, y)
+                quadrant = (int(x > width / 2), int(y > height / 2))
+                corner_x = width if quadrant[0] else 0
+                corner_y = height if quadrant[1] else 0
+                size = (box_w * box_h) ** 0.5
+                size_score = max(0.0, 1.0 - abs(size - expected_size) / (expected_size * SIZE_TOLERANCE))
+                aspect_score = max(0.0, 1.0 - abs(aspect - aspect_mid) / aspect_half * ASPECT_TOLERANCE)
+                fill_score = 1.0 if FILL_IDEAL_MIN <= fill <= FILL_IDEAL_MAX else 0.65
+                corner_distance = ((x - corner_x) / (width * CORNER_DIST_X)) ** 2 + ((y - corner_y) / (height * CORNER_DIST_Y)) ** 2
+                corner_score = max(0.0, 1.0 - corner_distance ** 0.5)
+                score = size_score * WEIGHT_SIZE + aspect_score * WEIGHT_ASPECT + fill_score * WEIGHT_FILL + corner_score * WEIGHT_CORNER
+                previous = best_by_quadrant.get(quadrant)
+                if previous is None or score > previous[0]:
+                    best_by_quadrant[quadrant] = (score, x, y)
 
-        if len(best_by_quadrant) == 4 and min(item[0] for item in best_by_quadrant.values()) >= EARLY_STOP_SCORE:
-            break
+            if len(best_by_quadrant) == 4 and min(item[0] for item in best_by_quadrant.values()) >= EARLY_STOP_SCORE:
+                break
 
-    anchors: list[tuple[float, float]] = []
-    for quadrant in ((0, 0), (1, 0), (0, 1), (1, 1)):
-        match = best_by_quadrant.get(quadrant)
-        if match is None:
-            raise ValueError("未找到答题卡四角定位块，请确保四个定位块完整入镜")
-        _score, x, y = match
-        anchors.append((x / scale, y / scale))
-    return tuple(anchors)
+        if len(best_by_quadrant) == 4:
+            anchors: list[tuple[float, float]] = []
+            for quadrant in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                _score, x, y = best_by_quadrant[quadrant]
+                anchors.append((x / scale, y / scale))
+            return tuple(anchors)
+
+    raise ValueError(
+        "未找到答题卡四角定位块：请确认上传的答题卡与所选模板是同一张、四角定位块完整清晰入镜；"
+        "若仍失败，可在「OMR 试验台」单张试读，或到「答题卡管理」重新检查四角标定"
+    )
 
 
 def _homography(source: tuple[tuple[float, float], ...], target: tuple[tuple[float, float], ...]) -> np.ndarray:
@@ -130,14 +144,8 @@ def _homography(source: tuple[tuple[float, float], ...], target: tuple[tuple[flo
 
 
 class TemplateGeometry:
-    """把模板标定坐标映射到当前图片坐标。
-
-    canonical_anchors 是模板坐标系下四角定位标的标准位置（左上、右上、左下、右下）；
-    内置模板缺省使用 template.CANONICAL_ANCHORS，自定义模板传入各自标定的锚点。
-    """
-
-    def __init__(self, image: Image.Image, canonical_anchors: tuple[tuple[float, float], ...] | None = None):
-        canonical = canonical_anchors or CANONICAL_ANCHORS
+    def __init__(self, image: Image.Image, canonical_anchors: tuple[tuple[float, float], ...]):
+        canonical = canonical_anchors
         self.image_width, self.image_height = image.size
         anchors = _find_anchors(image)
         self.matrix = _homography(canonical, anchors)
@@ -157,7 +165,6 @@ class TemplateGeometry:
         return float(px), float(py)
 
     def box(self, x: float, y: float, width: float, height: float) -> tuple[int, int, int, int]:
-        """映射外框并返回裁剪到图片内的轴对齐矩形。"""
         half_w, half_h = width / 2, height / 2
         points = [
             self.point(x - half_w, y - half_h),
@@ -175,7 +182,6 @@ class TemplateGeometry:
 
     @staticmethod
     def inner_box(bbox: tuple[int, int, int, int], ratio: float | None = None) -> tuple[int, int, int, int]:
-        """收缩选项框，避开边框、字母和周围批改痕迹。"""
         left, top, right, bottom = bbox
         width, height = right - left, bottom - top
         ratio = INNER_RATIO if ratio is None else ratio
@@ -187,8 +193,3 @@ class TemplateGeometry:
             int(round(right - margin_x)),
             int(round(bottom - margin_y)),
         )
-
-
-def normalized_page_size(alignment: AlignmentResult) -> tuple[float, float]:
-    """返回定位块推算出的页面近似尺寸。"""
-    return TEMPLATE_WIDTH * alignment.scale_x, TEMPLATE_HEIGHT * alignment.scale_y

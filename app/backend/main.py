@@ -1,10 +1,8 @@
-import hashlib
 import json
 import os
-import secrets
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlparse
+from urllib.parse import quote
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,21 +10,19 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from .ai_service import (
-    DEFAULT_PROMPTS, MASKED_KEY_PREFIX, active_model, configured_models, connection_summary,
-    get_prompts, provider_config, recognize, saved_connection, test_connection,
-)
 from .answer_key import parse_answer_key
 from .config import get, require
-from .database import DB_PATH, UPLOAD_DIR, connect, get_setting, init_db, new_id, now_iso, save_settings
+from .database import UPLOAD_DIR, connect, init_db, new_id, now_iso
 from .omr.auto_detect import detect_sheet_layout
-from .omr.registry import BUILTIN_TEMPLATE_KEYS
 from .paths import RESOURCE_ROOT
 from .grading import clamp_essay_score, grade_objective
 from .omr_api import router as omr_router
 from . import sheets as sheets_module
+from . import grading_jobs
 
 init_db()
+sheets_module.ensure_store()
+grading_jobs.reset_interrupted()
 APP_VERSION = str(get("app", "version", default="1.0.0"))
 app = FastAPI(title="英语智评 API", version=APP_VERSION)
 app.include_router(omr_router)
@@ -40,71 +36,6 @@ app.add_middleware(
 )
 
 
-# ---------- 登录鉴权 ----------
-# 账号密码在 config.yaml 的 app.auth 段配置；该段缺省时为单机免登录模式。
-# 环境变量 APP_AUTH=0 可临时关闭鉴权（本机调试/自动化测试）。
-
-def config_auth() -> dict | None:
-    """config.yaml app.auth：有 username 即启用登录；password 为空串表示待首次初始化。"""
-    if os.getenv("APP_AUTH") == "0":
-        return None
-    auth = get("app", "auth", default=None) or {}
-    if isinstance(auth, dict) and auth.get("username"):
-        return {"username": str(auth["username"]), "password": str(auth.get("password") or "")}
-    return None
-
-
-def auth_credentials() -> tuple[str, str] | None:
-    """(username, password)；password 为空串表示密码尚未初始化（登录仍然强制）。"""
-    auth = config_auth()
-    return (auth["username"], auth["password"]) if auth else None
-
-
-def password_hash_matches(salt_and_hash: str, password: str) -> bool:
-    salt, _, expected = salt_and_hash.partition("$")
-    if not (salt and expected):
-        return False
-    return secrets.compare_digest(hashlib.sha256((salt + password).encode()).hexdigest(), expected)
-
-
-def omr_lab_enabled() -> bool:
-    """OMR 试验台功能开关（config.yaml app.features.omr_lab，缺省开启）。
-
-    环境变量 APP_FEATURES=1 可强制开启全部功能开关（本机调试/自动化测试）。
-    """
-    if os.getenv("APP_FEATURES") == "1":
-        return True
-    return bool(get("app", "features", "omr_lab", default=True))
-
-
-def sheets_manage_enabled() -> bool:
-    """答题卡管理功能开关（config.yaml app.features.sheets_manage，缺省开启）。"""
-    if os.getenv("APP_FEATURES") == "1":
-        return True
-    return bool(get("app", "features", "sheets_manage", default=True))
-
-
-def ui_theme() -> str:
-    """界面风格（config.yaml app.ui.theme）：warm 暖色插画风（默认）| minimal 简约风。"""
-    theme = str(get("app", "ui", "theme", default="warm") or "warm").strip().lower()
-    return theme if theme in {"warm", "minimal"} else "warm"
-
-
-@app.middleware("http")
-async def auth_middleware(request, call_next):
-    path = request.url.path
-    if path.startswith("/api/omr") and not omr_lab_enabled():
-        return JSONResponse({"detail": "OMR 试验台已被管理员关闭（app.features.omr_lab）"}, status_code=403)
-    # 答题卡管理关闭时仅放行模板列表 GET /api/sheets（批改页选择模板仍需要），管理类接口一律拒绝
-    if path.startswith("/api/sheets") and not sheets_manage_enabled() and not (path == "/api/sheets" and request.method == "GET"):
-        return JSONResponse({"detail": "答题卡管理已被管理员关闭（app.features.sheets_manage）"}, status_code=403)
-    if path.startswith("/api") and path not in ("/api/health", "/api/auth/login", "/api/auth/status", "/api/auth/init") and auth_credentials():
-        token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-        if not token or token != get_setting("auth_token"):
-            return JSONResponse({"detail": "未登录或登录已失效"}, status_code=401)
-    return await call_next(request)
-
-# 上传限制来自项目根目录 config.yaml 的 app.upload 段。
 ALLOWED_IMAGES: dict[str, str] = require("app", "upload", "allowed_images")
 MAX_FILE_MB = require("app", "upload", "max_file_mb")
 MAX_TOTAL_MB = require("app", "upload", "max_total_mb")
@@ -114,6 +45,8 @@ MAX_FILE_SIZE = MAX_FILE_MB * 1024 * 1024
 MAX_TOTAL_SIZE = MAX_TOTAL_MB * 1024 * 1024
 MAX_ANSWER_KEY_SIZE = MAX_ANSWER_KEY_MB * 1024 * 1024
 REVIEW_CONFIDENCE = require("app", "review_confidence")
+
+TEMP_UPLOADS: dict[str, tuple[Path, str]] = {}
 
 
 class QuestionIn(BaseModel):
@@ -129,6 +62,7 @@ class ExamIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = ""
     rubric: str = ""
+    sheetId: str = ""
     questions: list[QuestionIn] = Field(min_length=1)
 
     @field_validator("questions")
@@ -146,49 +80,6 @@ class ReviewIn(BaseModel):
     reviewed: bool | None = None
 
 
-class ModelTestIn(BaseModel):
-    baseUrl: str | None = None
-    apiKey: str | None = None
-    model: str | None = None
-    timeout: float | None = Field(default=None, ge=1, le=300)
-
-
-class LoginIn(BaseModel):
-    username: str = Field(min_length=1, max_length=60)
-    password: str = Field(min_length=1, max_length=120)
-
-
-class AuthInitIn(BaseModel):
-    password: str = Field(min_length=6, max_length=64)
-
-
-class ConnectionIn(BaseModel):
-    baseUrl: str = Field(default="", max_length=500)
-    apiKey: str = Field(default="", max_length=500)
-    model: str = Field(default="", max_length=200)
-    timeout: float = Field(default=120, ge=1, le=300)
-
-
-class PromptSettings(BaseModel):
-    common: str = Field(min_length=1, max_length=12000)
-    fill: str = Field(min_length=1, max_length=12000)
-    essay: str = Field(min_length=1, max_length=12000)
-
-
-class SettingsIn(BaseModel):
-    activeModel: str = Field(default="", max_length=200)
-    prompts: PromptSettings
-    connection: ConnectionIn | None = None
-
-
-def settings_detail():
-    return {
-        "configuredModels": configured_models(), "activeModel": active_model(),
-        "prompts": get_prompts(), "defaultPrompts": DEFAULT_PROMPTS,
-        "connection": connection_summary(),
-    }
-
-
 def question_dict(row):
     return {
         "id": row["id"], "number": row["number"], "section": row["section"],
@@ -197,14 +88,57 @@ def question_dict(row):
     }
 
 
+def validate_exam_questions(questions: list[QuestionIn]) -> None:
+    numbers = [question.number for question in questions]
+    duplicates = sorted({number for number in numbers if numbers.count(number) > 1})
+    if duplicates:
+        preview = "、".join(str(number) for number in duplicates[:8])
+        raise HTTPException(400, f"第 {preview} 题题号重复，请检查题目列表")
+
+    missing = sorted(
+        question.number for question in questions
+        if question.type != "essay" and not question.correctAnswer.strip()
+    )
+    if missing:
+        preview = "、".join(str(number) for number in missing[:8])
+        more = "" if len(missing) <= 8 else f" 等 {len(missing)} 题"
+        raise HTTPException(400, f"第 {preview} 题{more}还没有填写标准答案，无法保存")
+
+
+def validate_exam_sheet(sheet_id: str, questions: list[QuestionIn]) -> str:
+    sheet_id = (sheet_id or "").strip()
+    if not sheet_id:
+        return ""
+    sheet = sheets_module.get_sheet(sheet_id)
+    if sheet is None:
+        raise HTTPException(400, "答题卡模板不存在，请在「答题卡管理」中确认")
+    question_map = sheets_module.template_question_map(sheet_id)
+    if not question_map:
+        raise HTTPException(400, f"答题卡模板「{sheet['name']}」尚未完成标定，请先标定坐标再绑定试卷")
+    unknown = sorted({
+        q.number for q in questions
+        if q.type in {"single", "multiple"} and q.number not in question_map
+    })
+    if unknown:
+        preview = "、".join(str(number) for number in unknown[:8])
+        more = "" if len(unknown) <= 8 else f" 等 {len(unknown)} 题"
+        raise HTTPException(
+            400,
+            f"第 {preview} 题{more}在模板「{sheet['name']}」中没有对应的选项气泡，"
+            "请核对题号，或改选与该答题卡匹配的模板",
+        )
+    return sheet_id
+
+
 def exam_detail(db, exam_id):
-    exam = db.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone()
+    exam = db.execute("SELECT * FROM exams WHERE id=%s", (exam_id,)).fetchone()
     if not exam:
         raise HTTPException(404, "试卷不存在")
-    questions = db.execute("SELECT * FROM questions WHERE exam_id=? ORDER BY number", (exam_id,)).fetchall()
+    questions = db.execute("SELECT * FROM questions WHERE exam_id=%s ORDER BY number", (exam_id,)).fetchall()
     return {
         "id": exam["id"], "name": exam["name"], "description": exam["description"],
         "rubric": exam["rubric"], "createdAt": exam["created_at"],
+        "sheetId": exam.get("sheet_id") or "",
         "questions": [question_dict(q) for q in questions],
     }
 
@@ -225,14 +159,14 @@ def submission_detail(db, submission_id):
     row = db.execute("""
         SELECT s.*, e.name exam_name,
         (SELECT COALESCE(SUM(score),0) FROM questions WHERE exam_id=s.exam_id) total_score
-        FROM submissions s JOIN exams e ON e.id=s.exam_id WHERE s.id=?
+        FROM submissions s JOIN exams e ON e.id=s.exam_id WHERE s.id=%s
     """, (submission_id,)).fetchone()
     if not row:
         raise HTTPException(404, "批改记录不存在")
     answers = db.execute("""
         SELECT a.*, q.number,q.section,q.type,q.score max_score,q.correct_answer
         FROM answers a JOIN questions q ON q.id=a.question_id
-        WHERE a.submission_id=? ORDER BY q.number
+        WHERE a.submission_id=%s ORDER BY q.number
     """, (submission_id,)).fetchall()
     page_count = len(submission_image_paths(row))
     return {
@@ -241,6 +175,7 @@ def submission_detail(db, submission_id):
         "score": round(row["score"], 2), "totalScore": row["total_score"],
         "aiScore": round(row["ai_score"], 2), "reviewCount": sum(a["needs_review"] for a in answers),
         "createdAt": row["created_at"], "mode": row["mode"],
+        "progress": row["progress"], "errorMessage": row["error_message"],
         "imageUrl": f"/api/submissions/{submission_id}/image",
         "imageUrls": [f"/api/submissions/{submission_id}/image?page={page}" for page in range(1, page_count + 1)],
         "answers": [{
@@ -256,107 +191,7 @@ def submission_detail(db, submission_id):
 
 @app.get("/api/health")
 def health():
-    provider, configured = provider_config()
-    return {"status": "ok", "version": APP_VERSION, "aiProvider": provider, "aiConfigured": configured, "mode": "live", "theme": ui_theme(), "features": {"omrLab": omr_lab_enabled(), "sheetsManage": sheets_manage_enabled()}}
-
-
-@app.post("/api/auth/login")
-def login(payload: LoginIn):
-    auth = config_auth()
-    username = payload.username.strip()
-    token = secrets.token_hex(32)
-    if not auth:
-        username = username or "老师"
-    elif auth["password"]:
-        # config.yaml 配置了明文密码（本地开发模式）
-        if (username, payload.password) != (auth["username"], auth["password"]):
-            raise HTTPException(401, "账号或密码不正确")
-    else:
-        # 发布模式：config.yaml 只带账号，密码是首次启动时初始化的加盐哈希
-        saved = get_setting("auth_password", "")
-        if not saved:
-            raise HTTPException(409, "登录密码尚未初始化，请先完成首次设置")
-        if username != auth["username"] or not password_hash_matches(saved, payload.password):
-            raise HTTPException(401, "账号或密码不正确")
-    save_settings({"auth_token": token})
-    return {"token": token, "username": username}
-
-
-@app.get("/api/auth/status")
-def auth_status():
-    auth = config_auth()
-    if not auth:
-        return {"required": False, "initialized": True}
-    return {
-        "required": True,
-        "initialized": bool(auth["password"] or get_setting("auth_password", "")),
-        "username": auth["username"],
-    }
-
-
-@app.post("/api/auth/init")
-def init_auth(payload: AuthInitIn):
-    """首次启动设置密码：仅在 config.yaml 密码为空且从未初始化时可用（发布包专用）。"""
-    auth = config_auth()
-    if not auth:
-        raise HTTPException(400, "当前未启用登录（config.yaml 未配置 app.auth）")
-    if auth["password"] or get_setting("auth_password", ""):
-        raise HTTPException(403, "登录密码已初始化；如需重置请修改 config.yaml 或删除 data/grading.db")
-    salt = secrets.token_hex(8)
-    token = secrets.token_hex(32)
-    save_settings({
-        "auth_password": f"{salt}${hashlib.sha256((salt + payload.password).encode()).hexdigest()}",
-        "auth_token": token,
-    })
-    return {"token": token, "username": auth["username"]}
-
-
-@app.post("/api/auth/logout")
-def logout():
-    save_settings({"auth_token": ""})
-    return {"ok": True}
-
-
-@app.post("/api/ai/test")
-def test_model(payload: ModelTestIn):
-    try:
-        return test_connection(payload.baseUrl, payload.apiKey, payload.model, payload.timeout)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(502, str(exc)) from exc
-
-
-@app.get("/api/settings")
-def get_settings():
-    return settings_detail()
-
-
-@app.put("/api/settings")
-def update_settings(payload: SettingsIn):
-    values = {"active_model": payload.activeModel.strip(), "recognition_prompts": json.dumps(payload.prompts.model_dump(), ensure_ascii=False)}
-    if payload.connection is not None:
-        # 前端直接配置模型：保存完整连接，激活模型随之切换；打码值或空密钥表示沿用原密钥。
-        conn = payload.connection
-        base_url = conn.baseUrl.strip().rstrip("/")
-        model = conn.model.strip()
-        api_key = conn.apiKey.strip()
-        if not api_key or api_key.startswith(MASKED_KEY_PREFIX):
-            api_key = str(saved_connection().get("api_key") or "")
-        if not (base_url and model and api_key):
-            raise HTTPException(400, "请完整填写 Base URL、模型名称与 API Key（已保存过密钥时留空即可沿用）")
-        if urlparse(base_url).scheme not in {"http", "https"}:
-            raise HTTPException(400, "Base URL 必须是有效的 HTTP 或 HTTPS 地址")
-        values["model_connection"] = json.dumps(
-            {"base_url": base_url, "api_key": api_key, "model": model, "timeout": conn.timeout}, ensure_ascii=False)
-        values["active_model"] = model
-    elif values["active_model"]:
-        if values["active_model"] not in configured_models():
-            raise HTTPException(400, "请选择服务端已配置的模型")
-    else:
-        values["active_model"] = active_model()
-    save_settings(values)
-    return settings_detail()
+    return {"status": "ok", "version": APP_VERSION, "mode": "live"}
 
 
 @app.get("/api/exams")
@@ -370,7 +205,7 @@ def list_exams():
         """).fetchall()
         return [{"id": r["id"], "name": r["name"], "description": r["description"],
                  "questionCount": r["question_count"], "totalScore": r["total_score"],
-                 "submissionCount": r["submission_count"],
+                 "submissionCount": r["submission_count"], "sheetId": r.get("sheet_id") or "",
                  "createdAt": r["created_at"]} for r in rows]
 
 
@@ -393,11 +228,16 @@ async def import_answer_key(file: UploadFile = File(...)):
 
 @app.post("/api/exams", status_code=201)
 def create_exam(payload: ExamIn):
+    validate_exam_questions(payload.questions)
+    sheet_id = validate_exam_sheet(payload.sheetId, payload.questions)
     exam_id = new_id()
     with connect() as db:
-        db.execute("INSERT INTO exams VALUES (?,?,?,?,?)", (exam_id, payload.name.strip(), payload.description, payload.rubric, now_iso()))
+        db.execute(
+            "INSERT INTO exams (id, name, description, rubric, created_at, sheet_id) VALUES (%s,%s,%s,%s,%s,%s)",
+            (exam_id, payload.name.strip(), payload.description, payload.rubric, now_iso(), sheet_id),
+        )
         for q in payload.questions:
-            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?)", (
+            db.execute("INSERT INTO questions VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", (
                 new_id(), exam_id, q.number, q.section.strip(), q.type, q.score,
                 q.correctAnswer, json.dumps(q.alternatives, ensure_ascii=False),
             ))
@@ -406,42 +246,41 @@ def create_exam(payload: ExamIn):
 
 @app.put("/api/exams/{exam_id}")
 def update_exam(exam_id: str, payload: ExamIn):
-    """整体更新试卷。题目按题号做原地更新：已有题号的批改记录得以保留，
-    仅被移除题号的答案随级联删除，新增题号分配新 id。"""
     with connect() as db:
-        if not db.execute("SELECT id FROM exams WHERE id=?", (exam_id,)).fetchone():
+        if not db.execute("SELECT id FROM exams WHERE id=%s", (exam_id,)).fetchone():
             raise HTTPException(404, "试卷不存在")
-        db.execute("UPDATE exams SET name=?, description=?, rubric=? WHERE id=?", (
-            payload.name.strip(), payload.description, payload.rubric, exam_id,
+        validate_exam_questions(payload.questions)
+        db.execute("UPDATE exams SET name=%s, description=%s, rubric=%s, sheet_id=%s WHERE id=%s", (
+            payload.name.strip(), payload.description, payload.rubric,
+            validate_exam_sheet(payload.sheetId, payload.questions), exam_id,
         ))
-        existing = {row["number"]: row for row in db.execute("SELECT * FROM questions WHERE exam_id=?", (exam_id,)).fetchall()}
+        existing = {row["number"]: row for row in db.execute("SELECT * FROM questions WHERE exam_id=%s", (exam_id,)).fetchall()}
         incoming_numbers = set()
         for q in payload.questions:
             incoming_numbers.add(q.number)
             alternatives = json.dumps(q.alternatives, ensure_ascii=False)
             if q.number in existing:
-                db.execute("UPDATE questions SET section=?, type=?, score=?, correct_answer=?, alternatives=? WHERE id=?", (
+                db.execute("UPDATE questions SET section=%s, type=%s, score=%s, correct_answer=%s, alternatives=%s WHERE id=%s", (
                     q.section.strip(), q.type, q.score, q.correctAnswer, alternatives, existing[q.number]["id"],
                 ))
             else:
-                db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?)", (
+                db.execute("INSERT INTO questions VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", (
                     new_id(), exam_id, q.number, q.section.strip(), q.type, q.score,
                     q.correctAnswer, alternatives,
                 ))
         for number, row in existing.items():
             if number not in incoming_numbers:
-                db.execute("DELETE FROM questions WHERE id=?", (row["id"],))
+                db.execute("DELETE FROM questions WHERE id=%s", (row["id"],))
         return exam_detail(db, exam_id)
 
 
 @app.delete("/api/exams/{exam_id}", status_code=204)
 def delete_exam(exam_id: str):
-    """删除试卷及其题目、全部批改记录与已上传的答题卡图片（数据库级联删除）。"""
     with connect() as db:
-        rows = db.execute("SELECT image_path FROM submissions WHERE exam_id=?", (exam_id,)).fetchall()
-        if not db.execute("SELECT id FROM exams WHERE id=?", (exam_id,)).fetchone():
+        rows = db.execute("SELECT image_path FROM submissions WHERE exam_id=%s", (exam_id,)).fetchall()
+        if not db.execute("SELECT id FROM exams WHERE id=%s", (exam_id,)).fetchone():
             raise HTTPException(404, "试卷不存在")
-        db.execute("DELETE FROM exams WHERE id=?", (exam_id,))
+        db.execute("DELETE FROM exams WHERE id=%s", (exam_id,))
     for row in rows:
         for image_path in submission_image_paths(row):
             Path(image_path).unlink(missing_ok=True)
@@ -463,6 +302,31 @@ async def import_sheet(name: str = Form(""), file: UploadFile = File(...)):
         raise HTTPException(400, str(exc)) from exc
 
 
+@app.post("/api/sheets/import-json", status_code=201)
+async def import_sheet_json(name: str = Form(""), file: UploadFile = File(...)):
+    content = await file.read(sheets_module.MAX_JSON_FILE_SIZE + 1)
+    if not content:
+        raise HTTPException(400, "上传的是空文件")
+    if len(content) > sheets_module.MAX_JSON_FILE_SIZE:
+        raise HTTPException(413, f"模板 JSON 不能超过 {sheets_module.MAX_JSON_FILE_MB} MB")
+    try:
+        return sheets_module.import_sheet_json(name, file.filename or "", content)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/sheets/{sheet_id}/export")
+def export_sheet(sheet_id: str):
+    try:
+        name, payload = sheets_module.export_sheet(sheet_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return JSONResponse(
+        payload,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}.json"},
+    )
+
+
 @app.post("/api/sheets/{sheet_id}/activate")
 def activate_sheet(sheet_id: str):
     try:
@@ -475,7 +339,7 @@ def activate_sheet(sheet_id: str):
 def sheet_preview(sheet_id: str, page: int = 1):
     content = sheets_module.read_preview(sheet_id, page)
     if content is None:
-        raise HTTPException(404, "预览不存在（内置模板无预览图）")
+        raise HTTPException(404, "预览不存在（该模板没有页面图）")
     return Response(content=content, media_type="image/png")
 
 
@@ -494,14 +358,40 @@ def get_sheet_calibration(sheet_id: str):
     return sheets_module.read_calibration(sheet_id)
 
 
+@app.get("/api/sheets/{sheet_id}/layout")
+def get_sheet_layout(sheet_id: str):
+    try:
+        return sheets_module.layout_preview(sheet_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/api/sheets/{sheet_id}/questions")
+def sheet_questions(sheet_id: str):
+    sheet = sheets_module.get_sheet(sheet_id)
+    if sheet is None:
+        raise HTTPException(404, "答题卡模板不存在")
+    mapping = sheets_module.template_question_map(sheet_id)
+    return {
+        "id": sheet["id"],
+        "name": sheet["name"],
+        "calibrated": bool(mapping),
+        "questions": [
+            {"number": number, "options": options}
+            for number, options in sorted(mapping.items())
+        ],
+    }
+
+
 @app.get("/api/sheets/{sheet_id}/auto-detect")
-def auto_detect_sheet_layout(sheet_id: str, page: int = 1):
-    """自动检测模板版式：定位标 + 气泡题组（教师核对题号映射后保存生效）。"""
+def auto_detect_sheet_layout(sheet_id: str, page: int = 1, order: str = "column", anchors_only: bool = False):
+    if order not in {"column", "row"}:
+        raise HTTPException(400, "order 仅支持 column 或 row")
     content = sheets_module.read_preview(sheet_id, page)
     if content is None:
-        raise HTTPException(404, "预览不存在（内置模板无预览图）")
+        raise HTTPException(404, "预览不存在（该模板没有页面图）")
     try:
-        return detect_sheet_layout(content)
+        return detect_sheet_layout(content, order=order, anchors_only=anchors_only)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -509,11 +399,12 @@ def auto_detect_sheet_layout(sheet_id: str, page: int = 1):
 @app.put("/api/sheets/{sheet_id}/calibration")
 def save_sheet_calibration(sheet_id: str, spec: dict = Body(...)):
     try:
-        return sheets_module.save_calibration(sheet_id, spec)
+        saved = sheets_module.save_calibration(sheet_id, spec)
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    return saved
 
 
 @app.get("/api/submissions")
@@ -524,7 +415,7 @@ def list_submissions(exam_id: str | None = None):
         FROM submissions s JOIN exams e ON e.id=s.exam_id"""
     params = ()
     if exam_id:
-        query += " WHERE s.exam_id=?"
+        query += " WHERE s.exam_id=%s"
         params = (exam_id,)
     query += " ORDER BY s.created_at DESC"
     with connect() as db:
@@ -532,13 +423,107 @@ def list_submissions(exam_id: str | None = None):
         return [{"id": r["id"], "examId": r["exam_id"], "examName": r["exam_name"],
                  "studentName": r["student_name"], "status": r["status"], "score": r["score"],
                  "totalScore": r["total_score"], "aiScore": r["ai_score"],
-                 "reviewCount": r["review_count"], "createdAt": r["created_at"], "mode": r["mode"]} for r in rows]
+                 "reviewCount": r["review_count"], "createdAt": r["created_at"], "mode": r["mode"],
+                 "progress": r["progress"], "errorMessage": r["error_message"]} for r in rows]
 
 
 @app.get("/api/submissions/{submission_id}")
 def get_submission(submission_id: str):
     with connect() as db:
         return submission_detail(db, submission_id)
+
+
+def _submission_status_payload(db, submission_id: str):
+    row = db.execute(
+        """
+        SELECT s.id, s.status, s.progress, s.error_message, s.score, s.finished_at,
+               (SELECT COALESCE(SUM(score),0) FROM questions WHERE exam_id=s.exam_id) total_score,
+               (SELECT COUNT(*) FROM answers a WHERE a.submission_id=s.id AND a.needs_review=1) review_count
+        FROM submissions s WHERE s.id=%s
+        """,
+        (submission_id,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "批改记录不存在")
+    return {
+        "id": row["id"], "status": row["status"], "progress": row["progress"],
+        "errorMessage": row["error_message"], "score": round(row["score"], 2),
+        "totalScore": row["total_score"], "reviewCount": row["review_count"],
+        "finishedAt": row["finished_at"],
+    }
+
+
+@app.get("/api/submissions/{submission_id}/status")
+def submission_status(submission_id: str):
+    with connect() as db:
+        return _submission_status_payload(db, submission_id)
+
+
+@app.post("/api/submissions/{submission_id}/retry")
+def retry_submission(submission_id: str):
+    with connect() as db:
+        row = db.execute("SELECT id, status FROM submissions WHERE id=%s", (submission_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "批改记录不存在")
+        if row["status"] != "failed":
+            raise HTTPException(409, "只有批改失败的任务可以重试")
+        db.execute(
+            "UPDATE submissions SET status='pending', progress=0, error_message='',"
+            " started_at='', finished_at='' WHERE id=%s",
+            (submission_id,),
+        )
+    grading_jobs.enqueue(submission_id)
+    with connect() as db:
+        return _submission_status_payload(db, submission_id)
+
+
+@app.post("/api/uploads/answer-pages", status_code=201)
+async def upload_answer_page(file: UploadFile = File(...)):
+    if file.content_type not in ALLOWED_IMAGES:
+        raise HTTPException(415, f"{file.filename} 格式不支持，仅支持 JPG、PNG、WebP")
+    content = await file.read(MAX_FILE_SIZE + 1)
+    if not content:
+        raise HTTPException(400, f"{file.filename} 是空文件")
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(413, f"{file.filename} 超过 {MAX_FILE_MB} MB")
+    upload_id = new_id()
+    path = UPLOAD_DIR / f"tmp_{upload_id}{ALLOWED_IMAGES[file.content_type]}"
+    path.write_bytes(content)
+    TEMP_UPLOADS[upload_id] = (path, file.content_type)
+    return {"id": upload_id}
+
+
+class AssembleIn(BaseModel):
+    student_name: str = Field(min_length=1, max_length=80)
+    sheet_id: str = ""
+    upload_ids: list[str] = Field(min_length=1)
+
+
+@app.post("/api/exams/{exam_id}/submissions/assemble", status_code=201)
+def assemble_submission(exam_id: str, payload: AssembleIn):
+    if not 1 <= len(payload.upload_ids) <= MAX_PAGES:
+        raise HTTPException(400, f"请上传 1 到 {MAX_PAGES} 张答题卡页面图片")
+    pages = []
+    used = []
+    total_size = 0
+    for upload_id in payload.upload_ids:
+        item = TEMP_UPLOADS.get(upload_id)
+        if item is None or not item[0].exists():
+            raise HTTPException(400, "答题卡图片已失效，请重新上传")
+        path, mime_type = item
+        content = path.read_bytes()
+        total_size += len(content)
+        if total_size > MAX_TOTAL_SIZE:
+            raise HTTPException(413, f"一次上传的答题卡总大小不能超过 {MAX_TOTAL_MB} MB")
+        pages.append((content, mime_type))
+        used.append(upload_id)
+    try:
+        return _create_submission(exam_id, payload.student_name, payload.sheet_id, pages)
+    finally:
+        for upload_id in used:
+            item = TEMP_UPLOADS.pop(upload_id, None)
+            if item is not None:
+                item[0].unlink(missing_ok=True)
 
 
 @app.post("/api/exams/{exam_id}/submissions", status_code=201)
@@ -564,86 +549,61 @@ async def create_submission(
         if total_size > MAX_TOTAL_SIZE:
             raise HTTPException(413, f"一次上传的答题卡总大小不能超过 {MAX_TOTAL_MB} MB")
         pages.append((content, file.content_type))
+    return _create_submission(exam_id, student_name, sheet_id, pages)
+
+
+def _create_submission(exam_id, student_name, sheet_id, pages):
     with connect() as db:
         exam = exam_detail(db, exam_id)
-        questions = db.execute("SELECT * FROM questions WHERE exam_id=? ORDER BY number", (exam_id,)).fetchall()
-    # 选择题强制本地 OMR：内置模板（注册表）用硬编码坐标，自定义模板必须先完成可视化标定。
-    # 未标定的模板直接拒绝（不存在"全部交给 AI"的兜底路径）。
-    sheet = sheets_module.get_sheet(sheet_id) if sheet_id else sheets_module.active_sheet()
-    if sheet_id and sheet is None:
+        question_rows = db.execute("SELECT id FROM questions WHERE exam_id=%s", (exam_id,)).fetchall()
+    if not question_rows:
+        raise HTTPException(400, "试卷还没有题目，无法批改")
+    # 模板优先级：显式指定 → 试卷绑定 → 全局默认
+    resolved_sheet_id = sheet_id or exam.get("sheetId") or ""
+    sheet = sheets_module.get_sheet(resolved_sheet_id) if resolved_sheet_id else sheets_module.active_sheet()
+    if resolved_sheet_id and sheet is None:
         raise HTTPException(400, "答题卡模板不存在，请在「答题卡管理」中确认")
     if sheet is None:
         raise HTTPException(400, "尚未设置答题卡模板，请先在「答题卡管理」中选择当前答题卡")
-    if sheet["templateKey"] in BUILTIN_TEMPLATE_KEYS:
-        custom_spec = None
-        template_key = sheet["templateKey"]
-    else:
-        custom_spec = sheets_module.read_calibration(sheet["id"])
-        template_key = None
-        if custom_spec is None:
-            raise HTTPException(
-                400,
-                f"答题卡模板「{sheet['name']}」尚未标定坐标，选择题无法识别。"
-                "请先在「答题卡管理」中完成该模板的坐标标定",
-            )
-    try:
-        results, mode = recognize(pages, questions, exam["rubric"], custom_spec=custom_spec, template_key=template_key)
-    except (RuntimeError, ValueError) as exc:
-        raise HTTPException(502, str(exc)) from exc
-    result_map = {}
-    for result in results:
-        try:
-            result_map[int(result.get("number"))] = result
-        except (TypeError, ValueError, AttributeError):
-            continue
+    if sheets_module.resolve_template_spec(sheet["id"]) is None:
+        raise HTTPException(
+            400,
+            f"答题卡模板「{sheet['name']}」尚未标定坐标，选择题无法识别。"
+            "请先在「答题卡管理」中完成该模板的坐标标定",
+        )
+    if grading_jobs.queue_depth() >= grading_jobs.QUEUE_LIMIT:
+        raise HTTPException(429, "当前排队批改的任务较多，请稍后再提交")
+
     image_paths = []
-    for content, mime_type in pages:
-        image_path = UPLOAD_DIR / f"{new_id()}{ALLOWED_IMAGES[mime_type]}"
-        image_path.write_bytes(content)
-        image_paths.append(image_path)
-    submission_id = new_id()
-    total = 0.0
     try:
+        for content, mime_type in pages:
+            image_path = UPLOAD_DIR / f"{new_id()}{ALLOWED_IMAGES[mime_type]}"
+            image_path.write_bytes(content)
+            image_paths.append(image_path)
+        submission_id = new_id()
         with connect() as db:
-            db.execute("INSERT INTO submissions VALUES (?,?,?,?,?,?,?,?,?)", (
-                submission_id, exam_id, student_name.strip(), json.dumps([str(path) for path in image_paths]), "reviewing", 0, 0, mode, now_iso(),
-            ))
-            for question in questions:
-                result = result_map.get(question["number"], {})
-                answer = str(result.get("answer") or "").strip()
-                try:
-                    confidence = max(0.0, min(1.0, float(result.get("confidence", 0))))
-                except (TypeError, ValueError):
-                    confidence = 0.0
-                if question["type"] == "essay":
-                    score = clamp_essay_score(result.get("score"), question["score"])
-                else:
-                    score, rule_feedback = grade_objective(question, answer)
-                feedback = str(result.get("feedback") or rule_feedback if question["type"] != "essay" else result.get("feedback") or "请教师复核作文评分。")
-                if not result:
-                    if question["type"] in {"single", "multiple"}:
-                        feedback = "本地 OMR 未能识别该题，请对照原图人工录入。"
-                    else:
-                        feedback = "AI 未返回该题结果，请人工录入。"
-                needs_review = confidence < REVIEW_CONFIDENCE or not answer or question["type"] == "essay"
-                detail = json.dumps(result.get("detail") or {}, ensure_ascii=False)
-                db.execute("INSERT INTO answers VALUES (?,?,?,?,?,?,?,?,?,?)", (
-                    new_id(), submission_id, question["id"], answer, score, confidence,
-                    feedback, int(needs_review), 0, detail,
-                ))
-                total += score
-            db.execute("UPDATE submissions SET score=?,ai_score=? WHERE id=?", (total, total, submission_id))
-            return submission_detail(db, submission_id)
+            db.execute(
+                "INSERT INTO submissions"
+                " (id, exam_id, student_name, image_path, status, score, ai_score, mode, created_at, sheet_id, progress)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (submission_id, exam_id, student_name.strip(),
+                 json.dumps([str(path) for path in image_paths]), "pending", 0, 0, "live",
+                 now_iso(), sheet["id"], 0),
+            )
+            detail = submission_detail(db, submission_id)
     except Exception:
         for image_path in image_paths:
             image_path.unlink(missing_ok=True)
         raise
+    grading_jobs.enqueue(submission_id)
+    return detail
 
 
 @app.patch("/api/submissions/{submission_id}/answers/{answer_id}")
+@app.put("/api/submissions/{submission_id}/answers/{answer_id}")
 def review_answer(submission_id: str, answer_id: str, payload: ReviewIn):
     with connect() as db:
-        answer = db.execute("SELECT a.*,q.type,q.score max_score,q.correct_answer,q.alternatives FROM answers a JOIN questions q ON q.id=a.question_id WHERE a.id=? AND a.submission_id=?", (answer_id, submission_id)).fetchone()
+        answer = db.execute("SELECT a.*,q.type,q.score max_score,q.correct_answer,q.alternatives FROM answers a JOIN questions q ON q.id=a.question_id WHERE a.id=%s AND a.submission_id=%s", (answer_id, submission_id)).fetchone()
         if not answer:
             raise HTTPException(404, "答案记录不存在")
         student_answer = answer["student_answer"] if payload.studentAnswer is None else payload.studentAnswer.strip()
@@ -655,32 +615,31 @@ def review_answer(submission_id: str, answer_id: str, payload: ReviewIn):
             score = clamp_essay_score(payload.score, answer["max_score"])
         reviewed = answer["reviewed"] if payload.reviewed is None else int(payload.reviewed)
         needs_review = 0 if reviewed else answer["needs_review"]
-        db.execute("UPDATE answers SET student_answer=?,score=?,feedback=?,reviewed=?,needs_review=? WHERE id=?", (
+        db.execute("UPDATE answers SET student_answer=%s,score=%s,feedback=%s,reviewed=%s,needs_review=%s WHERE id=%s", (
             student_answer, score, feedback, reviewed, needs_review, answer_id,
         ))
-        total = db.execute("SELECT COALESCE(SUM(score),0) FROM answers WHERE submission_id=?", (submission_id,)).fetchone()[0]
-        db.execute("UPDATE submissions SET score=? WHERE id=?", (total, submission_id))
+        total = db.execute("SELECT COALESCE(SUM(score),0) AS total FROM answers WHERE submission_id=%s", (submission_id,)).fetchone()["total"]
+        db.execute("UPDATE submissions SET score=%s WHERE id=%s", (total, submission_id))
         return submission_detail(db, submission_id)
 
 
 @app.post("/api/submissions/{submission_id}/finalize")
 def finalize_submission(submission_id: str):
     with connect() as db:
-        row = db.execute("SELECT * FROM submissions WHERE id=?", (submission_id,)).fetchone()
+        row = db.execute("SELECT * FROM submissions WHERE id=%s", (submission_id,)).fetchone()
         if not row:
             raise HTTPException(404, "批改记录不存在")
-        pending = db.execute("SELECT COUNT(*) FROM answers WHERE submission_id=? AND needs_review=1", (submission_id,)).fetchone()[0]
+        pending = db.execute("SELECT COUNT(*) AS pending FROM answers WHERE submission_id=%s AND needs_review=1", (submission_id,)).fetchone()["pending"]
         if pending:
             raise HTTPException(409, f"仍有 {pending} 道题待复核，完成后才能发布成绩")
-        db.execute("UPDATE submissions SET status='completed' WHERE id=?", (submission_id,))
+        db.execute("UPDATE submissions SET status='completed' WHERE id=%s", (submission_id,))
         return submission_detail(db, submission_id)
 
 
 @app.delete("/api/submissions/{submission_id}", status_code=204)
 def delete_submission(submission_id: str):
-    """删除整份批改记录：答案随外键级联清除，答题卡图片一并删除。"""
     with connect() as db:
-        row = db.execute("SELECT image_path FROM submissions WHERE id=?", (submission_id,)).fetchone()
+        row = db.execute("SELECT image_path FROM submissions WHERE id=%s", (submission_id,)).fetchone()
         if not row:
             raise HTTPException(404, "批改记录不存在")
         for path in submission_image_paths(row):
@@ -688,13 +647,13 @@ def delete_submission(submission_id: str):
                 (UPLOAD_DIR / path).unlink()
             except OSError:
                 pass
-        db.execute("DELETE FROM submissions WHERE id=?", (submission_id,))
+        db.execute("DELETE FROM submissions WHERE id=%s", (submission_id,))
 
 
 @app.get("/api/submissions/{submission_id}/image")
 def submission_image(submission_id: str, page: int = 1):
     with connect() as db:
-        row = db.execute("SELECT image_path FROM submissions WHERE id=?", (submission_id,)).fetchone()
+        row = db.execute("SELECT image_path FROM submissions WHERE id=%s", (submission_id,)).fetchone()
     if not row:
         raise HTTPException(404, "批改记录不存在")
     paths = submission_image_paths(row)
@@ -703,17 +662,6 @@ def submission_image(submission_id: str, page: int = 1):
     if not Path(paths[page - 1]).is_file():
         raise HTTPException(404, "答题卡图片不存在")
     return FileResponse(paths[page - 1])
-
-
-@app.get("/api/stats")
-def stats():
-    with connect() as db:
-        exam_count = db.execute("SELECT COUNT(*) FROM exams").fetchone()[0]
-        submission_count = db.execute("SELECT COUNT(*) FROM submissions").fetchone()[0]
-        pending = db.execute("SELECT COUNT(DISTINCT submission_id) FROM answers WHERE needs_review=1").fetchone()[0]
-        average = db.execute("""SELECT COALESCE(AVG(CASE WHEN totals.total>0 THEN 100.0*s.score/totals.total ELSE 0 END),0)
-            FROM submissions s JOIN (SELECT exam_id,SUM(score) total FROM questions GROUP BY exam_id) totals ON totals.exam_id=s.exam_id""").fetchone()[0]
-        return {"examCount": exam_count, "submissionCount": submission_count, "pendingReview": pending, "averageScore": round(average, 1)}
 
 
 DIST_DIR = RESOURCE_ROOT / "dist"

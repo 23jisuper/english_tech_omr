@@ -6,7 +6,6 @@ import numpy as np
 from ..config import require
 from .models import BubbleFeature
 
-# 所有阈值来自项目根目录 config.yaml 的 omr.features / omr.roi 段。
 ADAPTIVE_OFFSET = require("omr", "features", "adaptive_offset")
 DARK_THRESHOLD = require("omr", "features", "dark_threshold")
 CONTRAST_MIN = require("omr", "features", "contrast_min")
@@ -38,7 +37,6 @@ def _rect_sum(integral: np.ndarray, left: int, top: int, right: int, bottom: int
 
 
 def _local_mean(gray: np.ndarray, radius: int) -> np.ndarray:
-    """用积分图计算每个像素的局部背景均值。"""
     integral = _integral(gray)
     height, width = gray.shape
     y = np.arange(height)
@@ -58,7 +56,6 @@ def _local_mean(gray: np.ndarray, radius: int) -> np.ndarray:
 
 
 def _background_mean(gray: np.ndarray, inner: tuple[int, int, int, int]) -> float:
-    """取 ROI 外圈纸张背景均值，用于计算选项与周围纸张的亮度差。"""
     left, top, right, bottom = inner
     width, height = right - left, bottom - top
     outer_left = max(0, int(round(left - width * BACKGROUND_EXPAND_X)))

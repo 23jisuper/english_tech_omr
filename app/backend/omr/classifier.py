@@ -4,7 +4,6 @@ from __future__ import annotations
 from ..config import require
 from .models import BubbleFeature, QuestionResult
 
-# 所有阈值来自项目根目录 config.yaml 的 omr.classify 段，代码中不再硬编码。
 MARKED_THRESHOLD = require("omr", "classify", "marked_threshold")
 POSSIBLE_THRESHOLD = require("omr", "classify", "possible_threshold")
 MIN_MARGIN = require("omr", "classify", "min_margin")
@@ -32,17 +31,10 @@ BLANK_CAP = require("omr", "classify", "blank", "cap")
 
 
 def _confidence(best: float, margin: float) -> float:
-    """把填涂强度和领先差距映射为可复核置信度。"""
     return max(0.0, min(ANSWERED_CAP, ANSWERED_BASE + best * ANSWERED_STRENGTH_WEIGHT + margin * ANSWERED_MARGIN_WEIGHT))
 
 
 def _blank_confidence(best: float, margin: float) -> float:
-    """空白判定置信度。
-
-    同一题所有选项分数越接近（margin 越小），越说明只有印刷字母/边框
-    造成的均匀底色，可以高置信判定为空白；若某个选项明显偏高，则
-    降低置信度交给人工复核。
-    """
     separation_score = max(0.0, min(BLANK_MARGIN_WINDOW, BLANK_MARGIN_WINDOW - margin)) / BLANK_MARGIN_WINDOW
     score = BLANK_BASE + separation_score * BLANK_SEPARATION_BONUS
     if best > BLANK_HIGH_BEST:

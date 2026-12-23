@@ -12,11 +12,9 @@ from ..config import require
 from .classifier import classify_question
 from .features import build_local_mean, extract_bubble_feature
 from .geometry import TemplateGeometry
-from .models import BubbleSpec, QuestionResult, QuestionSpec
-from .registry import BUILTIN_TEMPLATES
-from .template import QUESTIONS, TEMPLATE_NAME
+from .models import QuestionResult
+from .spec import TemplateSpec
 
-# 来自项目根目录 config.yaml。
 MIN_IMAGE_WIDTH = require("omr", "image", "min_width")
 MIN_IMAGE_HEIGHT = require("omr", "image", "min_height")
 REVIEW_CONFIDENCE = require("app", "review_confidence")
@@ -31,52 +29,20 @@ def _load_grayscale(content: bytes) -> tuple[Image.Image, np.ndarray]:
     return image, np.asarray(image)
 
 
-def parse_bubble_spec(spec: Mapping[str, Any]) -> tuple[tuple[tuple[float, float], ...], dict[int, QuestionSpec], str]:
-    """解析自定义模板的标定数据：返回 (四角锚点, 题目气泡规格, 模板名)。"""
-    try:
-        anchors = tuple((float(x), float(y)) for x, y in spec["anchors"])
-        raw_questions = spec["questions"]
-        name = str(spec.get("templateName") or "custom-calibrated")
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("模板标定数据格式不正确，请重新标定") from exc
-    if len(anchors) != 4:
-        raise ValueError("模板标定数据缺少四角定位标，请重新标定")
-    questions: dict[int, QuestionSpec] = {}
-    try:
-        for number, item in raw_questions.items():
-            bubbles = tuple(
-                BubbleSpec(str(bubble["option"]), float(bubble["x"]), float(bubble["y"]),
-                           float(bubble["width"]), float(bubble["height"]))
-                for bubble in item["bubbles"]
-            )
-            if not bubbles:
-                continue
-            questions[int(number)] = QuestionSpec(int(number), bubbles)
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("模板标定数据中的题目气泡格式不正确，请重新标定") from exc
-    return anchors, questions, name
-
-
 def recognize_choice_sheet(
     content: bytes,
     questions: Iterable[Mapping[str, Any]],
     include_debug: bool = False,
-    spec: Mapping[str, Any] | None = None,
-    template_key: str | None = None,
+    spec: TemplateSpec | None = None,
+    page_index: int = 0,
 ) -> dict:
-    """识别一页固定模板答题卡。
-
-    questions 只需要 number 和 type；没有传入时识别模板中的全部题目。
-    spec 为自定义模板的标定数据（见 sheets.save_calibration）；
-    spec 为 None 时按 template_key 选择内置模板，缺省使用 english-standard-v1。
-    """
-    image, gray = _load_grayscale(content)
     if spec is None:
-        module = BUILTIN_TEMPLATES.get(template_key or "", None) or BUILTIN_TEMPLATES[TEMPLATE_NAME]
-        available, canonical_anchors, template_name = module.QUESTIONS, module.CANONICAL_ANCHORS, module.TEMPLATE_NAME
-    else:
-        canonical_anchors, available, template_name = parse_bubble_spec(spec)
-    geometry = TemplateGeometry(image, canonical_anchors=canonical_anchors)
+        raise ValueError("未指定答题卡模板")
+    image, gray = _load_grayscale(content)
+    template = spec
+    page = template.page(page_index)
+    available = page.questions
+    geometry = TemplateGeometry(image, canonical_anchors=page.anchors)
     local_mean = build_local_mean(gray)
     requested = list(questions) or [{"number": number, "type": "single"} for number in sorted(available)]
 
@@ -97,7 +63,9 @@ def recognize_choice_sheet(
 
     summary = _summary(results)
     payload = {
-        "template": template_name,
+        "template": template.name,
+        "templateKey": template.key,
+        "pageIndex": page.page_index,
         "imageSize": {"width": image.width, "height": image.height},
         "alignment": geometry.alignment.to_dict(),
         "summary": summary,

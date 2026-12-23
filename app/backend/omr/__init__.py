@@ -2,14 +2,15 @@
 
 from .engine import recognize_choice_sheet
 from .models import QuestionResult
-from .registry import BUILTIN_TEMPLATES, BUILTIN_TEMPLATE_KEYS
-from .template import QUESTIONS, TEMPLATE_NAME
+from .registry import SEED_TEMPLATES
+from .spec import PageSpec, TemplateSpec, parse_template_spec, spec_to_dict
 
 __all__ = [
-    "QUESTIONS",
-    "TEMPLATE_NAME",
-    "BUILTIN_TEMPLATES",
-    "BUILTIN_TEMPLATE_KEYS",
+    "PageSpec",
     "QuestionResult",
+    "SEED_TEMPLATES",
+    "TemplateSpec",
+    "parse_template_spec",
     "recognize_choice_sheet",
+    "spec_to_dict",
 ]

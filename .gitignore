@@ -1,13 +1,14 @@
 # ============================================================
-# 英语智评 · 仓库忽略规则
-# 说明：app/ 目录下另有 app/.gitignore 覆盖后端与 Web 端；
-#       本文件覆盖仓库根目录的小程序工程与通用规则。
+# 仓库根目录忽略规则（app/ 下另有 app/.gitignore 覆盖前后端）
 # ============================================================
 
-# 依赖
+# 依赖与虚拟环境
 node_modules/
+venv/
+.venv/
+*.egg-info/
 
-# 构建产物
+# 构建产物与打包
 dist/
 build/
 release/
@@ -16,13 +17,14 @@ runtime/
 *.zip
 *.tsbuildinfo
 
-# 运行时数据（学生答卷、数据库、上传图片）
+# 运行时数据（学生答卷、上传图片、数据库）
 /data/
+/pg-data/
 *.db
 *.sqlite
 *.sqlite3
 
-# 本地配置与密钥（.env.example 作为模板保留）
+# 本地配置与密钥（.env.example 仅作模板）
 .env
 .env.*
 !.env.example
@@ -30,26 +32,31 @@ config.local.yaml
 
 # 日志
 *.log
+logs/
 
-# 缓存与预览
-.pai/
-.pytest_cache/
+# Python / 前端缓存
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.eslintcache
+coverage/
+htmlcov/
 
-# 文档（仅本地保留，不入库）
+# 原始素材（答题卡 PDF、答案文档、参考截图，仅本地保留）
+reference/
+.screenshots/
+.tools/
 /docs/
 
-# IDE / 编辑器
+# IDE 与编辑器
 .idea/
 .vscode/
 .trae/
+*.swp
 
-# 工具产物与临时文件
-.screenshots/
-.tools/
-.dsh-write-test.txt
-
-# 系统
+# 系统文件
 .DS_Store
 Thumbs.db
+desktop.ini

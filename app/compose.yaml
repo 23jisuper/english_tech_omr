@@ -1,17 +1,49 @@
 services:
+  db:
+    image: postgres:16-trixie
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-grading}
+      POSTGRES_USER: ${POSTGRES_USER:-grading}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-grading} -d ${POSTGRES_DB:-grading}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   english-grading:
     build: .
+    image: english-grading:latest
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
-      - "8000:8000"
+      - "${APP_PORT:-8000}:8000"
+    # 密钥（MIMO_API_KEY 等）只放在 .env，构建时不进镜像
+    env_file:
+      - path: .env
+        required: false
     environment:
-      AI_PROVIDER: ${AI_PROVIDER:-mock}
-      AI_BASE_URL: ${AI_BASE_URL:-}
-      AI_API_KEY: ${AI_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-}
-      AI_TIMEOUT: ${AI_TIMEOUT:-120}
+      # 数据库连接串由 POSTGRES_* 拼接，避免密码在多处重复维护
+      DATABASE_URL: postgresql://${POSTGRES_USER:-grading}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-grading}
     volumes:
+      # 上传图片与答题卡模板（数据库已迁到 PostgreSQL）
       - grading-data:/app/data
+      # 配置外置：改完重启容器即生效，无需重新构建镜像
+      - ./config.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
 volumes:
   grading-data:
+  pg-data:

@@ -11,8 +11,6 @@ QuestionStatus = Literal["answered", "blank", "multiple", "ambiguous", "missing"
 
 @dataclass(frozen=True)
 class BubbleSpec:
-    """标准模板中的一个选项框。"""
-
     option: str
     x: float
     y: float
@@ -22,16 +20,12 @@ class BubbleSpec:
 
 @dataclass(frozen=True)
 class QuestionSpec:
-    """标准模板中的一道选择题。"""
-
     number: int
     bubbles: tuple[BubbleSpec, ...]
 
 
 @dataclass(frozen=True)
 class BubbleFeature:
-    """单个选项 ROI 的可解释填涂特征。"""
-
     option: str
     bbox: tuple[int, int, int, int]
     fill_ratio: float
@@ -43,8 +37,6 @@ class BubbleFeature:
 
 @dataclass
 class QuestionResult:
-    """单题识别结果。"""
-
     number: int
     answer: str
     status: QuestionStatus
@@ -78,8 +70,6 @@ class QuestionResult:
 
 @dataclass(frozen=True)
 class AlignmentResult:
-    """四角定位结果。"""
-
     anchors: tuple[tuple[float, float], ...]
     scale_x: float
     scale_y: float

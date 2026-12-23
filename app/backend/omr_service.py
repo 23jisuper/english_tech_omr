@@ -1,21 +1,11 @@
-"""正式批改流程的选择题识别：委托给 backend.omr 独立 OMR 模块。
-
-整张答题卡分两部分处理：
-- 选择题（single/multiple）：本地 OMR，四角定位 + 透视映射 + 局部自适应阈值；
-- 填空和作文：多模态 AI（见 ai_service）。
-
-本模块负责把数据库题目规格转换成引擎入参、把引擎结果转换成批改流程的
-结果结构，并在多页上传时按 (有答案, 置信度) 合并各页结果。
-选择题不会作为 AI 的输入：空白/多涂/存疑题以低置信度或空答案落库，
-由教师在复核页对照原图人工确认。
-"""
+"""选择题识别：把 backend.omr 引擎结果转换为批改流程结构。"""
 from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
 import numpy as np
 
-from .omr import recognize_choice_sheet
+from .omr import TemplateSpec, recognize_choice_sheet
 
 _LOCAL_FEEDBACK_PREFIX = {
     "answered": "本地 OMR 识别",
@@ -30,10 +20,8 @@ def _normalize_questions(questions: Iterable[Mapping[str, Any]]) -> list[dict[st
 
 
 def recognize_page(content: bytes, questions: list[dict[str, Any]], page_index: int = 0,
-                   spec: Mapping[str, Any] | None = None,
-                   template_key: str | None = None) -> dict[int, dict[str, Any]]:
-    """识别单页，返回 {题号: 批改流程结果结构}。模板不支持的题号跳过。"""
-    payload = recognize_choice_sheet(content, questions, spec=spec, template_key=template_key)
+                   spec: TemplateSpec | None = None) -> dict[int, dict[str, Any]]:
+    payload = recognize_choice_sheet(content, questions, spec=spec, page_index=page_index)
     alignment = payload.get("alignment") or {}
     results: dict[int, dict[str, Any]] = {}
     for item in payload["results"]:
@@ -61,21 +49,23 @@ def recognize_page(content: bytes, questions: list[dict[str, Any]], page_index: 
 
 
 def recognize_standard_choices(pages: list[tuple[bytes, str]], questions: Iterable[Mapping[str, Any]],
-                               spec: Mapping[str, Any] | None = None,
-                               template_key: str | None = None) -> dict[int, dict[str, Any]]:
-    """逐页识别并按 (有答案, 置信度) 合并；定位失败的页面跳过交后续 AI 兜底。
-
-    spec 为自定义模板的标定数据；spec 与 template_key 均为 None 时使用内置 v1 模板坐标。
-    """
+                               spec: TemplateSpec | None = None) -> dict[int, dict[str, Any]]:
     normalized = _normalize_questions(questions)
     merged: dict[int, dict[str, Any]] = {}
+    succeeded = 0
+    errors: list[str] = []
     for page_index, (content, _mime_type) in enumerate(pages):
         try:
-            page_results = recognize_page(content, normalized, page_index, spec=spec, template_key=template_key)
-        except (OSError, ValueError, np.linalg.LinAlgError):
+            page_results = recognize_page(content, normalized, page_index, spec=spec)
+            succeeded += 1
+        except (OSError, ValueError, np.linalg.LinAlgError) as exc:
+            # 单页失败不阻断整份；全部页都无法对齐时再把原因抛给前端
+            errors.append(str(exc) or "答题卡识别失败")
             continue
         for number, result in page_results.items():
             previous = merged.get(number)
             if previous is None or (bool(result["answer"]), result["confidence"]) > (bool(previous["answer"]), previous["confidence"]):
                 merged[number] = result
+    if succeeded == 0 and errors:
+        raise ValueError(errors[0])
     return merged

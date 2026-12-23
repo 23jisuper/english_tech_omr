@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { BookOpenCheck, Loader2, Plus, Trash2 } from 'lucide-react'
+﻿import { useEffect, useState } from 'react'
+import { Loader2, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { Exam, ExamSummary } from '@/types'
 import Button from '@/components/ui/ActionButton'
@@ -50,10 +50,10 @@ export default function Exams({ exams, onChanged }: { exams: ExamSummary[]; onCh
   const submissionCount = exams.find(item => item.id === currentId)?.submissionCount ?? 0
 
   return (
-    <div className="space-y-7 pb-20 lg:pb-0">
-      <PageHeader eyebrow="试卷" title="试卷管理" description="维护题号、题型、分值与标准答案。" icon={BookOpenCheck} action={<Button onClick={() => { setError(''); setCreating(true) }} icon={<Plus size={16} />}>创建试卷</Button>} />
-      {error && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-xs text-rose-600">{error}</p>}
-      <div className="grid items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="space-y-5 pb-20 lg:pb-0">
+      <PageHeader title="试卷管理" description="维护试卷的题号、题型、分值、标准答案与作文评分细则。" action={<Button data-tour="exam-create" onClick={() => { setError(''); setCreating(true) }} icon={<Plus size={14} />}>创建试卷</Button>} />
+      {error && <p role="alert" className="rounded-md border border-cinnabar/25 bg-cinnabar-wash/70 px-4 py-2.5 text-xs text-cinnabar-hover">{error}</p>}
+      <div className="grid items-start gap-5 xl:grid-cols-[310px_minmax(0,1fr)]">
         <ExamList exams={exams} selectedId={currentId} onSelect={setSelectedId} />
         <ExamDetail detail={detail} onEdit={() => { if (detail) { setError(''); setEditing(detail) } }} onDelete={() => setDeleting(true)} />
       </div>
@@ -67,8 +67,8 @@ export default function Exams({ exams, onChanged }: { exams: ExamSummary[]; onCh
           </div>
         }>
           <div className="p-6">
-            <p className="text-sm text-slate-700">确定删除「{detail.name}」吗？</p>
-            <p className="mt-3 text-xs leading-5 text-slate-400">
+            <p className="text-sm text-ink">确定删除「{detail.name}」吗？</p>
+            <p className="mt-3 text-xs leading-5 text-ink-3">
               {submissionCount > 0
                 ? `该试卷已有 ${submissionCount} 份批改记录，删除后这些成绩与已上传的答题卡图片将一并清除，且无法恢复。`
                 : '删除后无法恢复。'}
@@ -76,7 +76,7 @@ export default function Exams({ exams, onChanged }: { exams: ExamSummary[]; onCh
           </div>
         </Modal>
       )}
-      {removing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30"><Loader2 className="animate-spin text-white" size={26} /></div>}
+      {removing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30"><Loader2 className="animate-spin text-paper-raised" size={26} /></div>}
     </div>
   )
 }

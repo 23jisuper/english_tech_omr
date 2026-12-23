@@ -27,6 +27,7 @@ export interface ExamSummary {
   totalScore: number
   submissionCount: number
   createdAt: string
+  sheetId?: string
 }
 
 export interface Exam extends ExamSummary {
@@ -34,12 +35,21 @@ export interface Exam extends ExamSummary {
   questions: Question[]
 }
 
+export interface SheetQuestionMap {
+  id: string
+  name: string
+  calibrated: boolean
+  questions: { number: number; options: string[] }[]
+}
+
 export interface SubmissionSummary {
   id: string
   examId: string
   examName: string
   studentName: string
-  status: 'reviewing' | 'completed'
+  status: 'pending' | 'grading' | 'reviewing' | 'completed' | 'failed'
+  progress?: number
+  errorMessage?: string
   score: number
   totalScore: number
   aiScore: number
@@ -80,55 +90,21 @@ export interface Submission extends SubmissionSummary {
   answers: Answer[]
 }
 
-export interface Stats {
-  examCount: number
-  submissionCount: number
-  pendingReview: number
-  averageScore: number
+export interface SubmissionStatus {
+  id: string
+  status: SubmissionSummary['status']
+  progress: number
+  errorMessage: string
+  score: number
+  totalScore: number
+  reviewCount: number
+  finishedAt: string
 }
 
 export interface Health {
   status: string
   version?: string
-  aiProvider: string
-  aiConfigured: boolean
   mode: 'live'
-  theme?: 'warm' | 'minimal'
-  features?: { omrLab: boolean; sheetsManage: boolean }
-}
-
-export interface ModelTestResult {
-  success: true
-  model: string
-  latencyMs: number
-  message: string
-  response: string
-}
-
-export type PromptKey = 'common' | 'fill' | 'essay'
-export type RecognitionPrompts = Record<PromptKey, string>
-
-export interface ConnectionSettings {
-  baseUrl: string
-  model: string
-  timeout: number
-  apiKeyMasked: string
-  configured: boolean
-}
-
-export interface ConnectionInput {
-  baseUrl: string
-  apiKey: string
-  model: string
-  timeout: number
-}
-
-export interface AppSettings {
-  configuredModels: string[]
-  activeModel: string
-  prompts: RecognitionPrompts
-  defaultPrompts: RecognitionPrompts
-  connection: ConnectionSettings
 }
 
 export interface OmrOptionFeature {
@@ -175,7 +151,7 @@ export interface OmrTestResult {
   debugImage: string
 }
 
-export type View = 'dashboard' | 'exams' | 'sheets' | 'upload' | 'omr' | 'results' | 'settings'
+export type View = 'exams' | 'sheets' | 'upload' | 'omr' | 'results'
 
 export interface SheetPageReport {
   width: number | null
@@ -187,7 +163,6 @@ export interface SheetPageReport {
 
 export interface SheetValidation {
   ok: boolean
-  builtin?: boolean
   pages: SheetPageReport[]
   issues: string[]
 }
@@ -198,7 +173,6 @@ export interface SheetTemplate {
   templateKey: string
   filename: string
   pageCount: number
-  isBuiltin: boolean
   active: boolean
   createdAt: string
   validation: SheetValidation
@@ -214,8 +188,14 @@ export interface CalibrationBubble {
   height: number
 }
 
-/** 自定义模板的可视化标定数据：四角定位标 + 各题选项气泡（模板页面像素坐标）。 */
-export interface SheetCalibration {
+export interface CalibrationPage {
+  pageIndex: number
   anchors: [number, number][]
   questions: Record<string, { bubbles: CalibrationBubble[] }>
+}
+
+export interface SheetCalibration {
+  schemaVersion: 2
+  name?: string
+  pages: CalibrationPage[]
 }

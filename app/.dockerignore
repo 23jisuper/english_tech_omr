@@ -1,7 +1,15 @@
 node_modules
 dist
+dist-h5
 data
+build
+release
+runtime
 .env
 .git
+.idea
+.pytest_cache
 __pycache__
 *.pyc
+*.bat
+*.md

@@ -1,65 +1,79 @@
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { BarChart3, BookOpenCheck, FileImage, LayoutDashboard, LogOut, ScanSearch, Settings, UploadCloud } from 'lucide-react'
+import { BarChart3, BookOpenCheck, FileImage, ScanSearch, Sparkles, UploadCloud } from 'lucide-react'
 import type { Health, View } from '@/types'
 import Brand from './Brand'
 
-const navigation: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'dashboard', label: '工作台', icon: LayoutDashboard },
-  { id: 'exams', label: '试卷管理', icon: BookOpenCheck },
-  { id: 'sheets', label: '答题卡管理', icon: FileImage },
-  { id: 'upload', label: '答题卡批改', icon: UploadCloud },
-  { id: 'omr', label: 'OMR 试验台', icon: ScanSearch },
-  { id: 'results', label: '成绩中心', icon: BarChart3 },
+const navigation: { id: View; label: string; icon: typeof UploadCloud; group: 'flow' | 'sheet' }[] = [
+  { id: 'upload', label: '答题卡批改', icon: UploadCloud, group: 'flow' },
+  { id: 'omr', label: 'OMR 试验台', icon: ScanSearch, group: 'flow' },
+  { id: 'results', label: '成绩中心', icon: BarChart3, group: 'flow' },
+  { id: 'exams', label: '试卷管理', icon: BookOpenCheck, group: 'sheet' },
+  { id: 'sheets', label: '答题卡管理', icon: FileImage, group: 'sheet' },
 ]
 
-function NavItem({ active, icon: Icon, label, onClick }: { active: boolean; icon: typeof LayoutDashboard; label: string; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition ${active ? 'bg-slate-900/[0.07] text-slate-950' : 'text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-900'}`}>
-      <Icon size={18} strokeWidth={active ? 2.1 : 1.7} />{label}
-    </button>
-  )
-}
+export default function Shell({ children, view, onNavigate, onOpenGuide, health, backendError }: { children: ReactNode; view: View; onNavigate: (view: View) => void; onOpenGuide: () => void; health: Health | null; backendError: boolean }) {
+  const [scrolled, setScrolled] = useState(false)
+  const [guideSeen, setGuideSeen] = useState(true)
 
-export default function Shell({ children, view, onNavigate, health, backendError, onLogout, account }: { children: ReactNode; view: View; onNavigate: (view: View) => void; health: Health | null; backendError: boolean; onLogout: () => void; account: string }) {
-  // 菜单权限：OMR 试验台可由 config.yaml app.features.omr_lab=false 关闭；答题卡管理由 app.features.sheets_manage 控制
-  const omrEnabled = health?.features?.omrLab !== false
-  const sheetsEnabled = health?.features?.sheetsManage !== false
-  const navItems = navigation.filter(item => (item.id !== 'omr' || omrEnabled) && (item.id !== 'sheets' || sheetsEnabled))
-  const currentLabel = [...navigation, { id: 'settings' as View, label: '模型与设置', icon: Settings }].find(item => item.id === view)?.label || ''
+  useEffect(() => {
+    setGuideSeen(Boolean(localStorage.getItem('omr-guide-seen')))
+  }, [])
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
   return (
-    <div className="app-bg min-h-screen text-slate-900">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[224px] flex-col border-r border-slate-200/60 bg-white lg:flex">
-        <div className="flex h-[72px] items-center px-6"><Brand /></div>
-        <nav className="mt-2 flex-1 space-y-1 px-3">
-          {navItems.map(item => <NavItem key={item.id} active={view === item.id} icon={item.icon} label={item.label} onClick={() => onNavigate(item.id)} />)}
-          <div className="pt-4"><NavItem active={view === 'settings'} icon={Settings} label="模型与设置" onClick={() => onNavigate('settings')} /></div>
-        </nav>
-        <div className="mt-auto">
-          <div className="flex items-center gap-3 border-t border-slate-100 px-5 py-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-xs font-medium text-white">{(account || '师')[0]}</div>
-            <div className="min-w-0 flex-1"><p className="text-xs font-semibold">{account || '教师'}</p><p className="mt-0.5 text-[10px] text-slate-400">英语智评 v{health?.version ?? '—'}</p></div>
-            <button onClick={onLogout} title="退出登录" aria-label="退出登录" className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"><LogOut size={16} /></button>
+    <div className="min-h-screen text-ink">
+      <header className={`sticky top-0 z-30 border-b bg-paper/85 backdrop-blur-xl transition-[border-color,box-shadow] duration-300 ${scrolled ? 'border-line shadow-[0_16px_40px_-36px_hsl(var(--ink))]' : 'border-transparent'}`}>
+        <div className="mx-auto flex h-[68px] w-full max-w-[1400px] items-center gap-6 px-5 md:px-8">
+          <Brand />
+          <nav className="-mb-px flex flex-1 items-stretch gap-0.5 self-stretch overflow-x-auto" aria-label="主导航">
+            {navigation.map((item, index) => {
+              const active = view === item.id
+              return (
+                <span key={item.id} className="flex items-stretch">
+                  {index === 3 && <span className="my-auto mr-1 h-4 w-px bg-line" aria-hidden="true" />}
+                  <button
+                    onClick={() => onNavigate(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`relative flex shrink-0 items-center gap-2 px-3.5 text-[13px] transition-colors duration-150 ${active ? 'font-medium text-ink' : 'text-ink-2 hover:text-ink'}`}
+                  >
+                    <item.icon size={15} strokeWidth={1.8} className="shrink-0" />
+                    <span className="whitespace-nowrap">{item.label}</span>
+                    <span className={`absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-ink transition-opacity duration-150 ${active ? 'opacity-100' : 'opacity-0'}`} />
+                  </button>
+                </span>
+              )
+            })}
+          </nav>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="hidden items-center gap-2 text-[11.5px] text-ink-2 xl:flex">
+              <span className={`h-1.5 w-1.5 rounded-full ${backendError ? 'bg-cinnabar' : 'bg-bamboo'}`} />
+              {backendError ? '服务未连接' : 'OMR 引擎在线'}
+              <span className="text-ink-3">v{health?.version ?? '—'}</span>
+            </span>
+            <button onClick={onOpenGuide} className="relative inline-flex items-center gap-2 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-paper-raised shadow-[0_10px_24px_-14px_hsl(var(--ink))] transition-colors hover:bg-dai-hover">
+              <Sparkles size={14} strokeWidth={1.9} />
+              <span className="whitespace-nowrap">新手指引</span>
+              {!guideSeen && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rattan opacity-70" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rattan" />
+                </span>
+              )}
+            </button>
           </div>
         </div>
-      </aside>
-      <div className="lg:pl-[224px]">
-        <header className="app-bg-translucent sticky top-0 z-20 flex h-[60px] items-center justify-between border-b border-slate-200/60 px-5 backdrop-blur-xl md:px-8">
-          <div className="lg:hidden"><Brand compact /></div>
-          <p className="hidden text-sm font-semibold lg:block">{currentLabel}</p>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[11px] font-medium text-slate-500 shadow-sm ring-1 ring-slate-200/60">
-              <span className={`h-1.5 w-1.5 rounded-full ${health?.aiConfigured ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              {health?.aiConfigured ? '模型已连接' : '模型待配置'}
-            </span>
-            <button onClick={onLogout} title="退出登录" aria-label="退出登录" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 lg:hidden"><LogOut size={17} /></button>
-          </div>
-        </header>
-        {backendError && <div className="bg-rose-50 px-6 py-2.5 text-center text-xs text-rose-700">后端服务未连接。请在项目根目录运行 npm run dev，然后刷新页面。</div>}
-        <main className="mx-auto max-w-[1280px] p-5 md:p-8">{children}</main>
-      </div>
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-slate-200 bg-white/95 px-2 py-2 backdrop-blur lg:hidden">
-        {navItems.map(item => <button key={item.id} onClick={() => onNavigate(item.id)} className={`flex flex-col items-center gap-1 rounded-lg px-2 py-1 text-[9px] ${view === item.id ? 'text-slate-950' : 'text-slate-400'}`}><item.icon size={18} />{item.label}</button>)}
-      </nav>
+      </header>
+
+      {backendError && <div className="border-b border-cinnabar/25 bg-cinnabar-wash px-6 py-2 text-center text-xs text-cinnabar-hover">后端服务未连接，请确认服务已启动后刷新页面。</div>}
+
+      <main className="mx-auto w-full max-w-[1400px] px-5 pb-24 pt-8 md:px-8 md:pt-10">{children}</main>
     </div>
   )
 }
