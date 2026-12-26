@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿import { useEffect, useMemo, useRef, useState } from 'react'
+﻿﻿﻿﻿﻿﻿﻿﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, CheckCircle2, ChevronLeft, ChevronRight, Download, FolderUp, ImageOff, ImagePlus, Loader2, Plus, RotateCcw, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import ErrorNotice from '@/components/ui/ErrorNotice'
@@ -284,7 +284,7 @@ export default function Upload({ exams, onUploaded, onNavigate }: { exams: ExamS
         ))}
       </div>
 
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-line-strong bg-paper-raised/70 px-4 py-3">
+      <section data-tour="demo-bar" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-line-strong bg-paper-raised/70 px-4 py-3">
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-ink">内置演示数据，可直接试跑</p>
           <p className="mt-1 text-xs leading-5 text-ink-2">

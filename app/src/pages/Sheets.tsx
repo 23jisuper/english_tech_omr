@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+﻿﻿﻿﻿﻿﻿﻿﻿import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { CheckCircle2, Crosshair, Download, FileImage, FileJson, ScanSearch, Trash2, Upload, XCircle } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { SheetTemplate } from '@/types'
@@ -173,7 +173,7 @@ export default function Sheets() {
       {notice && !error && <p className="mt-3 rounded-md bg-pine-wash px-4 py-3 text-xs text-pine">{notice}</p>}
     </section>
 
-    <div className="grid gap-4 xl:grid-cols-2">
+    <div data-tour="sheet-list" className="grid gap-4 xl:grid-cols-2">
       {sheets.map(sheet => <SheetCard key={sheet.id} sheet={sheet} onActivate={activate} onDelete={remove} onCalibrate={() => setCalibrating(sheet)} onExport={exportSheet} />)}
     </div>
   </div>

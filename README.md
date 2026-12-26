@@ -34,22 +34,19 @@
 
 ### Docker（推荐）
 
-在 `app/` 目录下：
+在 `app/` 目录下先复制环境变量模板，再启动（少了 `.env` 这一步，compose 会直接报 `set POSTGRES_PASSWORD in .env`）：
 
 ```bash
 cp .env.example .env        # Windows: copy .env.example .env
+docker compose up -d --build
 ```
 
-编辑 `.env`，至少设置数据库密码，然后启动：
+`.env.example` 里已有一份可直接试用的数据库密码，正式使用建议改成自己的：
 
 ```dotenv
 POSTGRES_DB=grading
 POSTGRES_USER=grading
-POSTGRES_PASSWORD=换成你自己的密码
-```
-
-```bash
-docker compose up -d --build
+POSTGRES_PASSWORD=change-me-please
 ```
 
 浏览器访问 <http://localhost:8000>，无需注册或登录。首次启动自动建表并写入演示数据：
@@ -133,6 +130,8 @@ docker push <仓库>/english-grading:<版本>
 
 ## 常见问题
 
+- **打不开 <http://localhost:8000>**：先看容器是否在跑 `docker compose ps`，`english-grading` 应为 `Up`（healthy）；没起来就看日志 `docker compose logs --tail=80 english-grading`。常见原因：没创建 `.env`（compose 直接报 `set POSTGRES_PASSWORD in .env`）、`.env` 里 `POSTGRES_PASSWORD` 为空、8000 被占用（改 `.env` 的 `APP_PORT`，或关掉占用进程）、Docker Desktop 未启动或处于 Paused 状态。
+- **日志反复出现 `password authentication failed for user "grading"`**：数据库里存的是**初始化时的密码**，之后改 `.env` 不会同步。改过密码、或沿用了旧的 `pg-data` 卷，就会一直连不上。确认后重建：`docker compose down -v`（会清空数据库）再 `docker compose up -d`；不想清数据就进容器改密码：`docker compose exec db psql -U grading -d postgres -c "ALTER ROLE grading WITH PASSWORD '新密码'"`，然后 `docker compose restart english-grading`。
 - **提示「未找到答题卡四角定位块」**：确认与该试卷模板是同一张答题卡，四角没被裁掉、没被手指或阴影遮挡；可先用「OMR 试验台」单张试读定位。
 - **题目显示「无坐标」**：题号不在所选模板里，检查试卷绑定的模板是否选错。
 - **主观题 0 分待复核**：系统默认只跑本地 OMR，填空与作文由教师人工录分，不调用外部模型。

@@ -81,17 +81,23 @@ def new_id():
     return uuid.uuid4().hex
 
 
+def _conninfo() -> str:
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if database_url:
+        return database_url
+    # libpq 自己读取 PGHOST / PGPASSWORD 等变量，密码含特殊字符也不会破坏连接串
+    if os.getenv("PGHOST"):
+        return ""
+    raise RuntimeError(
+        "缺少数据库配置：请设置 DATABASE_URL，或使用 PGHOST / PGPASSWORD 等环境变量"
+    )
+
+
 def get_pool() -> ConnectionPool:
     global _POOL
     if _POOL is None:
-        database_url = os.getenv("DATABASE_URL", "").strip()
-        if not database_url:
-            raise RuntimeError(
-                "缺少 DATABASE_URL：请在 .env 配置 PostgreSQL 连接串，"
-                "例如 postgresql://grading:密码@db:5432/grading"
-            )
         _POOL = ConnectionPool(
-            database_url,
+            _conninfo(),
             min_size=1,
             max_size=int(os.getenv("DATABASE_POOL_SIZE", "10")),
             timeout=30,
@@ -127,7 +133,15 @@ def wait_for_db() -> None:
         except Exception as exc:
             last_error = exc
             time.sleep(DB_WAIT_INTERVAL)
-    raise RuntimeError(f"数据库连接失败（等待 {DB_WAIT_SECONDS}s）：{last_error}")
+    hint = ""
+    if "password authentication failed" in str(last_error):
+        # POSTGRES_PASSWORD 只在数据卷首次初始化时写入，之后改 .env 不会同步
+        hint = (
+            "\n提示：数据库里的密码与 .env 不一致。改过 POSTGRES_PASSWORD 后，"
+            "需 docker compose down -v 清卷重建，或进 db 容器执行 "
+            "ALTER ROLE grading WITH PASSWORD '新密码' 同步。"
+        )
+    raise RuntimeError(f"数据库连接失败（等待 {DB_WAIT_SECONDS}s）：{last_error}{hint}")
 
 
 def init_db():

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿import { useEffect, useRef, useState } from 'react'
+﻿﻿﻿﻿﻿﻿﻿﻿import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, CheckCircle2, FileImage, ImagePlus, Loader2, ShieldAlert, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import ErrorNotice from '@/components/ui/ErrorNotice'

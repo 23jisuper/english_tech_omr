@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type ImgHTMLAttributes, type ReactNode, type Ref } from 'react'
+﻿﻿import { useEffect, useState, type ImgHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { ChevronLeft, ChevronRight, Images, ImageOff } from 'lucide-react'
 import { loadImage } from '@/lib/api'
 

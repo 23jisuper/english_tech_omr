@@ -1,4 +1,4 @@
-﻿﻿import { useEffect, type ReactNode } from 'react'
+﻿﻿﻿﻿import { useEffect, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
 export default function Modal({ title, description, onClose, children, footer, wide = false }: { title: string; description?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
