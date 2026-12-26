@@ -18,3 +18,16 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# 仅本地保留，不纳入仓库
+/DATABASE.md
+/components.json
+/src/hooks/use-mobile.ts
+/public/brand-icon.png
+/src/assets/brand-icon.png
+/src/components/ui/*
+!/src/components/ui/ActionButton.tsx
+!/src/components/ui/ErrorNotice.tsx
+!/src/components/ui/FormField.tsx
+!/src/components/ui/Modal.tsx
+!/src/components/ui/PageHeader.tsx

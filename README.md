@@ -57,7 +57,7 @@ POSTGRES_PASSWORD=change-me-please
 | 试卷「英语标准答题卡 · 演示试卷」 | 试卷管理 | 66 道单选，每题 1 分，答案已录入 |
 | 已填涂答题卡 `answer-sheet-filled.jpg` | 答题卡批改页下载 | 上传即可看到完整识别与评分结果 |
 
-数据持久化：数据库在 `pg-data` 卷，图片与模板在 `grading-data` 卷，`docker compose down` 不会删除。查询与备份见 [app/DATABASE.md](app/DATABASE.md)。
+数据持久化：数据库在 `pg-data` 卷，图片与模板在 `grading-data` 卷，`docker compose down` 不会删除。需要直接查库时执行 `docker compose exec db psql -U grading -d grading`。
 
 ### 本地开发
 
